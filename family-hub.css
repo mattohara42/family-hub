@@ -119,6 +119,31 @@ body.has-bg .day-hour-row {
   border: 1px solid var(--line);
 }
 #calPalettePreview { margin-top: 8px; }
+
+/* ── Color swatches ── */
+/* Replaces the browser's color picker (setupColorSwatches in family-hub.js). */
+.color-swatch-pop {
+  position: fixed;
+  z-index: 10000; /* above modals (9999), below the screensaver */
+  display: grid;
+  grid-template-columns: repeat(4, 32px);
+  gap: 8px;
+  padding: 10px;
+  background: var(--surface-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--col-radius);
+  box-shadow: var(--modal-shadow);
+}
+.color-swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  padding: 0;
+  cursor: pointer;
+}
+.color-swatch.selected { border-color: var(--text); box-shadow: inset 0 0 0 2px var(--surface-solid); }
+.color-swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .palette-preview-row {
   display: flex;
   align-items: center;
