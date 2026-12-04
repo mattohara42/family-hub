@@ -13090,7 +13090,7 @@ function closeColorSwatches() {
   document.getElementById('colorSwatchPop')?.remove();
 }
 
-function openColorSwatches(input) {
+function openColorSwatches(input, fromKeyboard) {
   closeColorSwatches();
   const pop = document.createElement('div');
   pop.id = 'colorSwatchPop';
@@ -13112,7 +13112,9 @@ function openColorSwatches(input) {
       input.value = hex.toLowerCase();
       input.dispatchEvent(new Event('input',  { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
-      input.focus();
+      // Hand focus back only to a keyboard user. Focusing a color input opens
+      // iOS's own color sheet, which then popped up right after every pick.
+      if (fromKeyboard) input.focus();
     };
     pop.appendChild(b);
   });
@@ -13135,7 +13137,7 @@ function setupColorSwatches() {
     const input = e.target.closest?.('input[type=color]');
     if (input) {
       e.preventDefault();
-      if (!input.disabled) openColorSwatches(input);
+      if (!input.disabled) openColorSwatches(input, e.detail === 0); // detail 0: Enter/Space, not a tap
       return;
     }
     if (!e.target.closest?.('#colorSwatchPop')) closeColorSwatches();
