@@ -13080,9 +13080,9 @@ const EMOJI_PICKER_OPTIONS = [
 // and fires input + change, so each picker's own save handler runs unchanged.
 // A color saved before this stays as it is until someone picks a new one.
 const COLOR_SWATCHES = [
-  ['Tomato', '#D14836'], ['Tangerine', '#D9692A'], ['Mustard', '#B08A12'], ['Khaki', '#9C8A5A'],
+  ['Tomato', '#D14836'], ['Tangerine', '#D9692A'], ['Mustard', '#A27F11'], ['Khaki', '#9C8A5A'],
   ['Olive',  '#7C8A2E'], ['Sage',      '#5E8C61'], ['Green',   '#2E8B57'], ['Teal',  '#1F8A8A'],
-  ['Sky',    '#3A86C8'], ['Blue',      '#3F5FBF'], ['Indigo',  '#5B4FC4'], ['Lavender', '#8A6FCF'],
+  ['Sky',    '#357BB8'], ['Blue',      '#3F5FBF'], ['Indigo',  '#5B4FC4'], ['Lavender', '#8A6FCF'],
   ['Purple', '#8E44AD'], ['Pink',      '#C2477F'], ['Brown',   '#8B5A3C'], ['Graphite', '#616A75'],
 ];
 
