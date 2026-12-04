@@ -1480,6 +1480,7 @@ window.addEventListener('load', () => {
   bootStep('app title',       applyAppTitle);
   bootStep('assistant name',  applyAssistantName);
   bootStep('calendar palette', applyCalPalette);
+  bootStep('color swatches',  setupColorSwatches);
   bootStep('layout mode',     applyLayoutMode);
   bootStep('TV mode', () => {
     if (new URLSearchParams(location.search).get('tv') === '1') tvMode = true;
@@ -13068,6 +13069,86 @@ const EMOJI_PICKER_OPTIONS = [
   '🐬','🎵','💫','✨','🔮','🧩','🦁','🌿',
   '🎪','🚀','🎭','🎁','🎉','🐘','🌋','🏕️',
 ];
+
+// ── Color swatches ──
+// Every <input type="color"> in the app opens this fixed set instead of the
+// browser's full picker: a free pick like bright yellow or a pale khaki gave
+// unreadable white text, and Wall display darkened it into a different color
+// (yellow came out olive). Each swatch keeps white text at 3:1 or better
+// (luminance under 0.30), so readableTextOn() and eventFill() leave it alone
+// on every device. The input stays the source of truth: a pick sets its value
+// and fires input + change, so each picker's own save handler runs unchanged.
+// A color saved before this stays as it is until someone picks a new one.
+const COLOR_SWATCHES = [
+  ['Tomato', '#D14836'], ['Tangerine', '#D9692A'], ['Mustard', '#B08A12'], ['Khaki', '#9C8A5A'],
+  ['Olive',  '#7C8A2E'], ['Sage',      '#5E8C61'], ['Green',   '#2E8B57'], ['Teal',  '#1F8A8A'],
+  ['Sky',    '#3A86C8'], ['Blue',      '#3F5FBF'], ['Indigo',  '#5B4FC4'], ['Lavender', '#8A6FCF'],
+  ['Purple', '#8E44AD'], ['Pink',      '#C2477F'], ['Brown',   '#8B5A3C'], ['Graphite', '#616A75'],
+];
+
+function closeColorSwatches() {
+  document.getElementById('colorSwatchPop')?.remove();
+}
+
+function openColorSwatches(input) {
+  closeColorSwatches();
+  const pop = document.createElement('div');
+  pop.id = 'colorSwatchPop';
+  pop.className = 'color-swatch-pop';
+  pop.setAttribute('role', 'listbox');
+  pop.setAttribute('aria-label', 'Color');
+  const current = input.value.toLowerCase();
+  COLOR_SWATCHES.forEach(([name, hex]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'color-swatch' + (hex.toLowerCase() === current ? ' selected' : '');
+    b.style.background = hex;
+    b.title = name;
+    b.setAttribute('aria-label', name);
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', String(hex.toLowerCase() === current));
+    b.onclick = () => {
+      closeColorSwatches();
+      input.value = hex.toLowerCase();
+      input.dispatchEvent(new Event('input',  { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      input.focus();
+    };
+    pop.appendChild(b);
+  });
+  // On <body>, not inside the settings card: a backdrop-filter ancestor traps
+  // position: fixed (the SMS popover gotcha).
+  document.body.appendChild(pop);
+  const anchor = input.closest('.cal-color-wrap') || input;
+  const r = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight, gap = 6;
+  const top = r.bottom + gap + h <= window.innerHeight ? r.bottom + gap : Math.max(gap, r.top - gap - h);
+  pop.style.top  = top + 'px';
+  pop.style.left = Math.min(Math.max(gap, r.left), window.innerWidth - w - gap) + 'px';
+  (pop.querySelector('.selected') || pop.firstChild).focus();
+}
+
+function setupColorSwatches() {
+  // Capture phase, so it runs before (and cancels) the browser's own picker,
+  // for inputs that exist now and ones settings renders later.
+  document.addEventListener('click', e => {
+    const input = e.target.closest?.('input[type=color]');
+    if (input) {
+      e.preventDefault();
+      if (!input.disabled) openColorSwatches(input);
+      return;
+    }
+    if (!e.target.closest?.('#colorSwatchPop')) closeColorSwatches();
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('colorSwatchPop')) {
+      e.stopPropagation(); // close just the swatches, not the settings modal under them
+      closeColorSwatches();
+    }
+  }, true);
+  window.addEventListener('resize', closeColorSwatches);
+  document.addEventListener('scroll', closeColorSwatches, true);
+}
 
 // ── Calendar Palettes ──
 

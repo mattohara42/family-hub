@@ -190,6 +190,12 @@ Two accessors carry this, and any new color read should go through them rather t
 
 The `colorblind` palette replaced the old per-device "Colorblind-safe swatches" toggle (`fh_safePalette`, converted on load, then uploaded by `runFirestoreMigrations()` if no palette is synced yet). It still sets `body.safe-palette-on`, which keeps the material's grain and glow suppressed (KTD-4).
 
+#### Color swatches (every color picker)
+
+No picker in the app shows the browser's full color wheel. `setupColorSwatches()` (boot step `color swatches`) adds one capture-phase `click` listener that cancels the native picker on any `<input type="color">`, current or rendered later, and opens `#colorSwatchPop` (`openColorSwatches(input)`, appended to `<body>`) with the 16 colors in `COLOR_SWATCHES`. A pick sets the input's value and fires `input` then `change`, so each picker's own handler saves it unchanged (Google calendars, Holidays, ICS subs and the add form, Recurring, School, Family members). Escape, an outside click, scroll or resize closes it; a `disabled` input (palette on) doesn't open.
+
+Every swatch keeps white text at 3:1 or better (luminance under 0.30), so `readableTextOn()` always picks white and Wall display's `eventFill()` never darkens it: the color picked is the color shown on every device. This replaced the free picker after a bright yellow showed as olive on the wall panel (2026-12-04). Colors saved before then stay until someone picks again. A new swatch must pass the same bar.
+
 #### Event Details (read-only events)
 
 Clicking any calendar event runs through **`onCalEventClick(ev)`**: ours opens the
