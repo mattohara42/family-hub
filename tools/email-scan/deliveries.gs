@@ -5,7 +5,9 @@
  * calendar, on the day it's expected, with a tracking link when the email
  * prints a carrier number. Later emails about the same package (same order
  * or tracking number, or the only open package from that store) move or
- * retitle that event instead of adding another. Like school events, one
+ * retitle that event instead of adding another. A package with a tracking
+ * number but no date goes on today as "in transit" and moves to each new
+ * day until an email gives it a date, for at most DELIVERY_UNDATED_DAYS. Like school events, one
  * edited by hand is never touched again and one deleted stays deleted.
  *
  * The pure half (prompt, sanitizing, matching) runs in Node for the tests;
@@ -18,6 +20,7 @@ const DEFAULT_DELIVERY_QUERY = 'subject:(shipped OR "out for delivery" OR delive
 const DELIVERY_WINDOW_DAYS = 7;    // even in backfill: older shipping mail is for packages already here
 const DELIVERY_DAYS_AHEAD  = 60;   // an arrival further out is a misread date
 const DELIVERY_MADE_DAYS   = 120;  // how long a deleted package's numbers are remembered
+const DELIVERY_UNDATED_DAYS = 10;  // how long an undated package keeps moving to today
 
 const DELIVERY_STATUSES = ['ordered', 'shipped', 'delayed', 'out-for-delivery', 'delivered'];
 const STATUS_RANK  = { ordered: 0, shipped: 1, delayed: 1, 'out-for-delivery': 2, delivered: 3 };
@@ -132,7 +135,11 @@ function decideDelivery_(d, existing, madeKeys, today) {
 
   if (!target) {
     if (keys.some(k => madeKeys.indexOf(k) >= 0)) return { action: 'removed' };
-    if (d.status === 'delivered' || !d.arrivalDate) return { action: 'skip' };
+    if (d.status === 'delivered') return { action: 'skip' };
+    // No date: a tracking number still means a package is coming, so it goes
+    // on today as "in transit" (dropping it lost a LEGO order, 2026-12-06).
+    // Without one it's likely an order confirmation, and a later email will date it.
+    if (!d.arrivalDate) return { action: d.trackingNumber ? 'create' : 'skip' };
     if (d.arrivalDate < today) return { action: 'past' };
     if (daysBetween_(today, d.arrivalDate) > DELIVERY_DAYS_AHEAD) return { action: 'far' };
     return { action: 'create' };
@@ -145,9 +152,24 @@ function decideDelivery_(d, existing, madeKeys, today) {
   return { action: 'update', target };
 }
 
-/** "📦 Zappos arriving (running shoes)" */
+/** "📦 Zappos arriving (running shoes)", or "in transit" while no email has dated it. */
 function deliveryTitle_(d) {
-  return '📦 ' + d.merchant + ' ' + STATUS_LABEL[d.status] + (d.items ? ' (' + d.items + ')' : '');
+  const label = d.undated && STATUS_RANK[d.status] <= STATUS_RANK.shipped && d.status !== 'delayed'
+    ? 'in transit' : STATUS_LABEL[d.status];
+  return '📦 ' + d.merchant + ' ' + label + (d.items ? ' (' + d.items + ')' : '');
+}
+
+/**
+ * Whether an undated package's event should move to today: it is still on an
+ * earlier day, nobody edited it by hand, it isn't delivered, and it was added
+ * no more than DELIVERY_UNDATED_DAYS ago (after that it stays where it is, so
+ * a package whose emails stopped doesn't sit on the calendar forever).
+ * e: { undatedSince, status, date, storedSig, currentSig }.
+ */
+function shouldRollUndated_(e, today) {
+  return !!e.undatedSince && e.status !== 'delivered' && e.date < today
+    && e.storedSig === e.currentSig
+    && daysBetween_(e.undatedSince, today) <= DELIVERY_UNDATED_DAYS;
 }
 
 function trackingUrl_(carrier, number) {
@@ -215,6 +237,7 @@ function applyDelivery_(cal, d, m, today, madeKeys) {
       items:      ev.getTag('fhItems') || '',
       status:     ev.getTag('fhStatus') || '',
       date:       ev.getTag('fhDate') || '',
+      undatedSince: ev.getTag('fhUndated') || '',
       storedSig:  ev.getTag('fhSig') || '',
       currentSig: eventSig_(ev),
     }));
@@ -222,10 +245,12 @@ function applyDelivery_(cal, d, m, today, madeKeys) {
   const t = decision.target;
 
   if (decision.action === 'create') {
-    const day = ymd_(d.arrivalDate);
-    const ev = cal.createAllDayEvent(deliveryTitle_(d), new Date(day[0], day[1], day[2]),
+    const date = d.arrivalDate || today;
+    const undatedSince = d.arrivalDate ? '' : today;
+    const day = ymd_(date);
+    const ev = cal.createAllDayEvent(deliveryTitle_({ ...d, undated: !!undatedSince }), new Date(day[0], day[1], day[2]),
       new Date(day[0], day[1], day[2] + 1), { description: deliveryDescription_(d, [m.link]) });
-    tagDelivery_(ev, d, d.arrivalDate, deliveryKeys_(d));
+    tagDelivery_(ev, d, date, deliveryKeys_(d), undatedSince);
   } else if (decision.action === 'touch' || decision.action === 'update') {
     const keys = t.keys.concat(deliveryKeys_(d).filter(k => t.keys.indexOf(k) < 0));
     const sources = (t.ev.getDescription() || '').split('\n')
@@ -241,6 +266,9 @@ function applyDelivery_(cal, d, m, today, madeKeys) {
       trackingNumber: d.trackingNumber || numberFrom_(t.keys, 't:'),
     };
     const date = decision.action === 'update' ? (d.arrivalDate || t.date) : t.date;
+    // An email that gives the date ends "in transit"; one without leaves it running.
+    const undatedSince = decision.action === 'update' && d.arrivalDate ? '' : t.undatedSince;
+    merged.undated = !!undatedSince;
     if (decision.action === 'update') {
       t.ev.setTitle(deliveryTitle_(merged));
       if (date !== t.date) {
@@ -249,9 +277,31 @@ function applyDelivery_(cal, d, m, today, madeKeys) {
       }
     }
     t.ev.setDescription(deliveryDescription_(merged, sources.slice(-MAX_SOURCE_LINKS)));
-    tagDelivery_(t.ev, merged, date, keys);
+    tagDelivery_(t.ev, merged, date, keys, undatedSince);
   }
   return decision.action;
+}
+
+/** Moves undated packages' events to today (see shouldRollUndated_). Returns how many moved. */
+function rollUndatedDeliveries_(cal, today) {
+  const day = ymd_(today);
+  const start = new Date(day[0], day[1], day[2] - DELIVERY_UNDATED_DAYS - 1);
+  let moved = 0;
+  cal.getEvents(start, new Date(day[0], day[1], day[2])).filter(ev => ev.getTag('fhDelivery')).forEach(ev => {
+    const e = {
+      undatedSince: ev.getTag('fhUndated') || '',
+      status:       ev.getTag('fhStatus') || '',
+      date:         ev.getTag('fhDate') || '',
+      storedSig:    ev.getTag('fhSig') || '',
+      currentSig:   eventSig_(ev),
+    };
+    if (!shouldRollUndated_(e, today)) return;
+    ev.setAllDayDates(new Date(day[0], day[1], day[2]), new Date(day[0], day[1], day[2] + 1));
+    ev.setTag('fhDate', today);
+    ev.setTag('fhSig', eventSig_(ev));
+    moved++;
+  });
+  return moved;
 }
 
 function numberFrom_(keys, prefix) {
@@ -259,7 +309,7 @@ function numberFrom_(keys, prefix) {
   return k ? k.split(':').pop() : null;
 }
 
-function tagDelivery_(ev, d, date, keys) {
+function tagDelivery_(ev, d, date, keys, undatedSince) {
   ev.setTag('fhDelivery', '1');
   ev.setTag('fhMerchant', normMerchant_(d.merchant));
   ev.setTag('fhName', d.merchant);
@@ -267,6 +317,7 @@ function tagDelivery_(ev, d, date, keys) {
   ev.setTag('fhStatus', d.status);
   ev.setTag('fhDate', date);
   ev.setTag('fhKeys', keys.join('|'));
+  ev.setTag('fhUndated', undatedSince || '');
   ev.setTag('fhSig', eventSig_(ev));
 }
 
