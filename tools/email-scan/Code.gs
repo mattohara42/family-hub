@@ -245,6 +245,9 @@ function scan_(days, now) {
   const msgs = all.filter(m => kills(m) < KILL_LIMIT).sort((a, b) => kills(a) - kills(b));
   const counts = {};
   const errors = [];
+  // Undated packages from earlier days move to today, mail or no mail.
+  const rolled = dcal ? rollUndatedDeliveries_(dcal, today) : 0;
+  if (rolled) counts['delivery rolled'] = rolled;
   skipped.forEach(m => {
     seen[m.id] = Date.now();
     delete killed[m.id];

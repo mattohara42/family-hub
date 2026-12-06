@@ -722,6 +722,62 @@ test('scan: shipped, out for delivery and delivered land on one event', () => {
   assert.equal((dcal.events[0].description.match(/^Source: /gm) || []).length, 3);
 });
 
+test('decideDelivery_: no date goes on today only when there is a tracking number', () => {
+  const { ctx } = load();
+  const today = daysFromNow(0);
+  const tracked = ctx.sanitizeDelivery_(ship({ trackingNumber: UPS, carrier: 'ups' }), 'tracking ' + UPS);
+  assert.equal(ctx.decideDelivery_(tracked, [], [], today).action, 'create');
+  assert.equal(ctx.decideDelivery_(ship({ orderNumber: '9' }), [], [], today).action, 'skip');   // a confirmation
+  assert.equal(ctx.deliveryTitle_({ ...tracked, merchant: 'LEGO', undated: true }), '📦 LEGO in transit');
+  assert.equal(ctx.deliveryTitle_({ ...tracked, merchant: 'LEGO', status: 'out-for-delivery', undated: true }),
+    '📦 LEGO out for delivery');
+});
+
+test('shouldRollUndated_: moves until dated, delivered, edited by hand, or too old', () => {
+  const { ctx } = load();
+  const today = daysFromNow(0);
+  const e = { undatedSince: daysFromNow(-2), status: 'shipped', date: daysFromNow(-1), storedSig: 's', currentSig: 's' };
+  assert.equal(ctx.shouldRollUndated_(e, today), true);
+  assert.equal(ctx.shouldRollUndated_({ ...e, undatedSince: '' }, today), false);            // an email dated it
+  assert.equal(ctx.shouldRollUndated_({ ...e, status: 'delivered' }, today), false);
+  assert.equal(ctx.shouldRollUndated_({ ...e, currentSig: 'moved by hand' }, today), false);
+  assert.equal(ctx.shouldRollUndated_({ ...e, date: today }, today), false);                  // already today
+  assert.equal(ctx.shouldRollUndated_({ ...e, undatedSince: daysFromNow(-11) }, today), false);
+});
+
+test('scan: an undated tracked package shows today, moves each day, and takes the date a later email gives', () => {
+  const shipping = { a: shipMail('a', 1, 'Your LEGO order T5 is on its way. Tracking ' + UPS) };
+  const { ctx, dcal, store } = load({
+    props: READY_D, shipping, quietMail: true,
+    gemini: [
+      ship({ merchant: 'LEGO', orderNumber: 'T5', trackingNumber: UPS, carrier: 'ups' }),
+      ship({ merchant: 'LEGO', status: 'out-for-delivery', trackingNumber: UPS, carrier: 'ups', arrivalDate: daysFromNow(0) }),
+    ],
+  });
+  ctx.run();
+  assert.equal(dcal.events.length, 1);
+  const ev = dcal.events[0];
+  assert.equal(ev.title, '📦 LEGO in transit');
+  assert.equal(ymd(ev.start), daysFromNow(0));
+  assert.match(ev.description, /Tracking: https:\/\/www\.ups\.com\/track\?tracknum=1Z999AA10123456784/);
+
+  // As if it were added two days ago and last moved yesterday: the next run brings it to today.
+  const y = new Date(); y.setHours(0, 0, 0, 0); y.setDate(y.getDate() - 1);
+  ev.setAllDayDates(y, new Date(y.getFullYear(), y.getMonth(), y.getDate() + 1));
+  ev.setTag('fhDate', daysFromNow(-1));
+  ev.setTag('fhUndated', daysFromNow(-2));
+  ev.setTag('fhSig', ctx.eventSig_(ev));
+  ctx.run();
+  assert.equal(ymd(ev.start), daysFromNow(0));
+  assert.match(store.lastResult, /delivery rolled 1/);
+
+  shipping.b = shipMail('b', 0, 'UPS: out for delivery today ' + UPS);
+  ctx.run();
+  assert.equal(dcal.events.length, 1);
+  assert.equal(ev.title, '📦 LEGO out for delivery');
+  assert.equal(ev.tags.fhUndated, '');
+});
+
 test('scan: a delivery you delete is not added back by the next email about it', () => {
   const shipping = { a: shipMail('a', 2, 'Order 7788 shipped') };
   const { ctx, dcal } = load({
