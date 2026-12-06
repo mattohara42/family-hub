@@ -1319,6 +1319,25 @@ body.light-mode .wx-snarky { background: rgba(230,159,0,0.08); }
   padding: 0 12px;
 }
 
+/* ── Weather alerts ── */
+/* NWS alert banner; only rendered while an alert is in effect. Fills are the
+   status data colors, so every look's contrast is covered by npm test. */
+.wx-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.wx-alert {
+  padding: 6px 10px;
+  border-radius: var(--control-radius);
+  font-size: var(--text-sm);
+  color: var(--status-ink);
+  background: var(--status-watch);
+}
+.wx-alert-severe { background: var(--status-over); }
+.wx-alert strong { font-weight: 700; }
+
 /* ── Weather ticker ── */
 .wx-ticker {
   overflow: hidden;

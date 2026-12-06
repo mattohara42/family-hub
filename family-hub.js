@@ -5420,7 +5420,8 @@ function renderWeatherNav() {
 }
 
 /** Active severe-weather alerts from the U.S. National Weather Service (free, keyless,
- *  US-only). Returns [{ event, headline, severity }]; [] on any failure or non-US point. */
+ *  US-only). Returns [{ event, headline, severity, ends }]; [] on any failure or non-US
+ *  point. ends is an ISO time or null; NWS sometimes leaves it out, so expires stands in. */
 async function fetchNwsAlerts(lat, lon) {
   try {
     const r = await fetch(`https://api.weather.gov/alerts/active?point=${lat},${lon}`,
@@ -5429,10 +5430,12 @@ async function fetchNwsAlerts(lat, lon) {
     const d = await r.json();
     const order = { Extreme: 0, Severe: 1, Moderate: 2, Minor: 3, Unknown: 4 };
     return (d.features || [])
+      .filter(f => (f.properties?.status || 'Actual') === 'Actual')   // drop Test/Exercise
       .map(f => ({
         event:    f.properties?.event    || 'Weather Alert',
         headline: f.properties?.headline || '',
         severity: f.properties?.severity || 'Unknown',
+        ends:     f.properties?.ends || f.properties?.expires || null,
       }))
       .sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
   } catch { return []; }
@@ -5814,6 +5817,8 @@ function renderWeatherData(data) {
   // ── Sun-path arc ──
   renderSunArc(data);
 
+  renderWeatherAlerts(data);
+
   // ── Weather ticker ──
   if (wxTickerEnabled) {
     renderWeatherTicker(data);
@@ -5904,6 +5909,7 @@ setInterval(async () => {
   const cached = city && weatherCache[city.toLowerCase().trim()];
   if (cached && Date.now() - cached.ts < WX_CACHE_TTL) {
     renderSunArc(lastWxData);
+    renderWeatherAlerts(lastWxData);
     if (weatherForecastMode === 'radar') refreshRadarLayerIfStale();
     return;
   }
@@ -6170,6 +6176,37 @@ function getMoonPhase(date = new Date()) {
   return { emoji: p.emoji, name: p.name };
 }
 
+// ── Weather alerts ──
+// NWS alerts get a banner at the top of the weather card, shown only while one
+// is in effect. It used to be the first line of the ticker, so turning "Weather
+// tickers" off hid every alert with it (a Wind Advisory went unseen, 2026-12-06).
+// The minute timer re-runs this, so an alert drops off when it ends rather than
+// at the next 30-minute weather refresh.
+function activeWxAlerts(alerts, now = Date.now()) {
+  return (alerts || []).filter(a => !a.ends || Date.parse(a.ends) > now);
+}
+
+function wxAlertUntil(ends) {
+  const t = Date.parse(ends || '');
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return ' until ' + (sameDay ? time : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + time);
+}
+
+function renderWeatherAlerts(data) {
+  const el = document.getElementById('wxAlerts');
+  if (!el) return;
+  const alerts = activeWxAlerts(data?.alerts);
+  el.style.display = alerts.length ? '' : 'none';
+  el.innerHTML = alerts.map(a => {
+    const sev = (a.severity === 'Extreme' || a.severity === 'Severe') ? 'severe' : 'moderate';
+    return `<div class="wx-alert wx-alert-${sev}" role="alert" title="${esc(a.headline || a.event)}">`
+      + `⚠️ <strong>${esc(a.event)}</strong>${esc(wxAlertUntil(a.ends))}</div>`;
+  }).join('');
+}
+
 function renderWeatherTicker(data) {
   const ticker = document.getElementById('wxTicker');
   const track  = document.getElementById('wxTickerTrack');
@@ -6178,12 +6215,8 @@ function renderWeatherTicker(data) {
   const aqiColors = ['', '#4caf82', '#a8d84e', '#f5c542', '#f5822a', '#e05c2a'];
   const segments  = [];
 
-  // Severe-weather alerts first (highest priority), colored by NWS severity
-  const sevColor = { Extreme: '#e53935', Severe: '#e53935', Moderate: '#f5822a', Minor: '#f5c542', Unknown: '#f5c542' };
-  (data.alerts || []).forEach(a => {
-    const c = sevColor[a.severity] || '#f5c542';
-    segments.push(`<span style="color:${c};font-weight:700">⚠️ ${esc(a.headline || a.event)}</span>`);
-  });
+  // Severe-weather alerts are not here: they get their own banner
+  // (renderWeatherAlerts), so turning the ticker off can't hide them.
 
   // Precipitation start time
   if (data.rainStartTime) {
