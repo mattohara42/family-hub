@@ -30,7 +30,7 @@ const CALENDAR_NAME = 'From Email';
 
 // Third place the model is pinned. Keep in step with GEMINI_MODEL in
 // family-hub.js and DEFAULT_MODEL in netlify/functions/ai.js.
-// On its own pin, not the Hub's (FEATURES.md §23). 3.6 because 3.7/3.8 were
+// On its own pin, not the Hub's (FEATURES.md section 23). 3.6 because 3.7/3.8 were
 // overloaded on 2026-11-22 (503s, calls queued past the 6-minute limit).
 const GEMINI_MODEL = 'gemini-3.6-flash';
 
@@ -194,7 +194,7 @@ function status() {
   });
 }
 
-// ── Scan ──
+// -- Scan --
 
 /**
  * One pass: read new mail, extract, write. A message is marked seen only
@@ -337,7 +337,7 @@ function heartbeatAlarms_(r) {
   return alarms;
 }
 
-// ── Extraction ──
+// -- Extraction --
 
 function extractItems_(m, key, tz) {
   const sentLocal = Utilities.formatDate(m.sentAt, tz, 'EEEE, yyyy-MM-dd');
@@ -358,7 +358,7 @@ function geminiCall_(key, request) {
   return res.getContentText();
 }
 
-// ── Calendar writes ──
+// -- Calendar writes --
 // Every event the scan writes carries private tags: fhKind, fhDate, fhTitle
 // (the item title before the display prefix), fhStart, fhEnd, fhEndDate, and
 // fhSig (a fingerprint of title and times; see signature_ in dedupe.gs).
@@ -461,7 +461,7 @@ function quotaNote_(text) {
   }
 }
 
-// ── Intake ──
+// -- Intake --
 
 /**
  * New mail to scan, oldest first (so when two emails disagree, the newer one
@@ -574,7 +574,7 @@ function cleanBody_(text) {
     .slice(0, MAX_BODY_CHARS);
 }
 
-// ── Seen messages ──
+// -- Seen messages --
 // A JSON map of Gmail message ID to the time it was first handled, kept in
 // Script Properties and pruned after SEEN_TTL_DAYS. scan_() marks a message
 // only after its extraction and calendar writes succeeded.
@@ -611,7 +611,7 @@ function saveMade_(made) {
   props_().setProperty('madeEvents', JSON.stringify(made));
 }
 
-// ── Helpers ──
+// -- Helpers --
 
 /** Finds one of the scan's calendars by stored ID, then by name, else creates it. */
 function ensureCalendar_(name, idProp, summary) {

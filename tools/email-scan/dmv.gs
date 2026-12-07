@@ -127,7 +127,7 @@ function mergeDmvMade_(made, keys, today) {
   return Object.keys(out).map(k => out[k]);
 }
 
-// ── Apps Script side ──
+// -- Apps Script side --
 
 /**
  * One pass over recent DMV mail. Returns a summary line, or null when DMV
