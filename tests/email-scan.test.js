@@ -677,14 +677,6 @@ test('sanitizeDelivery_: no shipment, no event; numbers only if the email prints
   assert.equal(guessed.trackingNumber, null);
 });
 
-test('trackingUrl_: links a number only when it has the carrier\'s shape', () => {
-  const { ctx } = load();
-  assert.match(ctx.trackingUrl_(null, UPS), /ups\.com\/track\?tracknum=1Z999/);
-  assert.equal(ctx.trackingUrl_(null, '123456789012'), null);           // 12 digits could be anything
-  assert.match(ctx.trackingUrl_('fedex', '123456789012'), /fedex\.com/);
-  assert.equal(ctx.trackingUrl_('ups', '123456789012'), null);
-});
-
 test('decideDelivery_: an email with no shared number joins the one open package from that store', () => {
   const { ctx } = load();
   const today = daysFromNow(0);
@@ -709,8 +701,8 @@ test('scan: shipped, out for delivery and delivered land on one event', () => {
   });
   ctx.run();
   assert.equal(dcal.events.length, 1);
-  assert.equal(dcal.events[0].title, '📦 Zappos arriving (running shoes)');
-  assert.match(dcal.events[0].description, /Tracking: https:\/\/www\.ups\.com\/track\?tracknum=1Z999AA10123456784/);
+  assert.equal(dcal.events[0].title, '📦 Package arriving');
+  assert.doesNotMatch(dcal.events[0].description, /Zappos|shoes|11-2233|1Z999|mail\.google/);   // nothing that names the gift
   assert.equal(ymd(dcal.events[0].start), daysFromNow(2));
 
   shipping.b = shipMail('b', 2, 'UPS: out for delivery today ' + UPS);
@@ -718,8 +710,9 @@ test('scan: shipped, out for delivery and delivered land on one event', () => {
   shipping.c = shipMail('c', 1, 'Your order 11-2233 was delivered');
   ctx.run();
   assert.equal(dcal.events.length, 1);
-  assert.equal(dcal.events[0].title, '📦 Zappos delivered ✓ (running shoes)');   // the carrier's email kept the store's name
-  assert.equal((dcal.events[0].description.match(/^Source: /gm) || []).length, 3);
+  assert.equal(dcal.events[0].title, '📦 Package delivered ✓');
+  assert.equal(dcal.events[0].tags.fhName, 'Zappos');   // the carrier's email kept the store's name
+  assert.equal(dcal.events[0].tags.fhSources.split(' ').length, 3);
 });
 
 test('decideDelivery_: no date goes on today only when there is a tracking number', () => {
@@ -728,9 +721,9 @@ test('decideDelivery_: no date goes on today only when there is a tracking numbe
   const tracked = ctx.sanitizeDelivery_(ship({ trackingNumber: UPS, carrier: 'ups' }), 'tracking ' + UPS);
   assert.equal(ctx.decideDelivery_(tracked, [], [], today).action, 'create');
   assert.equal(ctx.decideDelivery_(ship({ orderNumber: '9' }), [], [], today).action, 'skip');   // a confirmation
-  assert.equal(ctx.deliveryTitle_({ ...tracked, merchant: 'LEGO', undated: true }), '📦 LEGO in transit');
+  assert.equal(ctx.deliveryTitle_({ ...tracked, merchant: 'LEGO', undated: true }), '📦 Package in transit');
   assert.equal(ctx.deliveryTitle_({ ...tracked, merchant: 'LEGO', status: 'out-for-delivery', undated: true }),
-    '📦 LEGO out for delivery');
+    '📦 Package out for delivery');
 });
 
 test('shouldRollUndated_: moves until dated, delivered, edited by hand, or too old', () => {
@@ -757,9 +750,9 @@ test('scan: an undated tracked package shows today, moves each day, and takes th
   ctx.run();
   assert.equal(dcal.events.length, 1);
   const ev = dcal.events[0];
-  assert.equal(ev.title, '📦 LEGO in transit');
+  assert.equal(ev.title, '📦 Package in transit');
   assert.equal(ymd(ev.start), daysFromNow(0));
-  assert.match(ev.description, /Tracking: https:\/\/www\.ups\.com\/track\?tracknum=1Z999AA10123456784/);
+  assert.ok(ev.tags.fhKeys.includes(UPS));
 
   // As if it were added two days ago and last moved yesterday: the next run brings it to today.
   const y = new Date(); y.setHours(0, 0, 0, 0); y.setDate(y.getDate() - 1);
@@ -774,8 +767,39 @@ test('scan: an undated tracked package shows today, moves each day, and takes th
   shipping.b = shipMail('b', 0, 'UPS: out for delivery today ' + UPS);
   ctx.run();
   assert.equal(dcal.events.length, 1);
-  assert.equal(ev.title, '📦 LEGO out for delivery');
+  assert.equal(ev.title, '📦 Package out for delivery');
   assert.equal(ev.tags.fhUndated, '');
+});
+
+test('scrubDeliveries: old titles go generic, links move to a tag, hand-edited ones stay', () => {
+  const { ctx, dcal } = load({ props: READY_D });
+  const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() + 2);
+  const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  const old = title => {
+    const ev = dcal.createAllDayEvent(title, day, next,
+      { description: 'Added by the Family Hub email scan.\nOrder: 9\nSource: https://mail.google.com/x' });
+    ev.setTag('fhDelivery', '1');
+    ev.setTag('fhStatus', 'shipped');
+    ev.setTag('fhSig', ctx.eventSig_(ev));
+    return ev;
+  };
+  const garbled = old('\u2605\u00fc\u00ec\u00b6 adidas arriving');   // the Mac Roman mojibake from 2026-12-07
+  const edited = old('📦 LEGO arriving');
+  edited.setTitle('LEGO for Sam');
+  ctx.scrubDeliveries();
+  assert.equal(garbled.title, '📦 Package arriving');
+  assert.doesNotMatch(garbled.description, /Order|mail\.google/);
+  assert.equal(garbled.tags.fhSources, 'https://mail.google.com/x');
+  assert.equal(garbled.tags.fhSig, ctx.eventSig_(garbled));
+  assert.equal(edited.title, 'LEGO for Sam');
+});
+
+test('the .gs files are plain ASCII, so a paste into Apps Script cannot garble them', () => {
+  for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.gs'))) {
+    const bad = fs.readFileSync(path.join(DIR, f), 'utf8').split('\n')
+      .map((l, i) => /[^\x00-\x7F]/.test(l) ? f + ':' + (i + 1) : null).filter(Boolean);
+    assert.deepEqual(bad, [], 'non-ASCII (use a \\u escape): ' + bad.join(', '));
+  }
 });
 
 test('scan: a delivery you delete is not added back by the next email about it', () => {
