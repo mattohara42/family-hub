@@ -1,0 +1,8 @@
+{
+  "comic": {
+    "hero": {
+      "day": "art/comic/hero-day.webp",
+      "night": "art/comic/hero-night.webp"
+    }
+  }
+}

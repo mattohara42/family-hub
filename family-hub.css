@@ -5782,7 +5782,15 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] .cal-card-header .cal-view-tabs { display: none; }
 
   html[data-layout="panels"] #heroCard     { grid-area: var(--place-hero, big);      background: var(--panel-fill-hero, var(--card-bg)); }
-  html[data-layout="panels"] #weatherCard  { grid-area: var(--place-weather, top);   background: var(--panel-fill-wx,   var(--card-bg)); }
+  /* #weatherCard's base rule sets its background !important (the
+     condition tint), so its panel fill and art have to match that */
+  html[data-layout="panels"] #weatherCard  { grid-area: var(--place-weather, top);   background: var(--panel-fill-wx,   var(--card-bg)) !important; }
+  /* Panel art (applyPanelArt, art/manifest.json). The pictures keep their
+     detail in the bottom third. The hero pins to the top, so the rooftops
+     stay below the clock and the plain road crops off the bottom. */
+  html[data-layout="panels"] #heroCard    { background-image: var(--panel-art-hero, none); background-position: center top; }
+  html[data-layout="panels"] #weatherCard { background-image: var(--panel-art-weather, none) !important; background-position: center bottom !important; }
+  html[data-layout="panels"] :is(#heroCard, #weatherCard) { background-size: cover !important; }
   html[data-layout="panels"] #dadjokeCard  { background: var(--panel-fill-joke, var(--card-bg)); }
   html[data-layout="panels"] #wotdCard     { background: var(--panel-fill-wotd, var(--card-bg)); }
   html[data-layout="panels"] .cal-card     { grid-area: var(--place-calendar, side); background: var(--panel-fill-cal,  var(--cal-card-bg)); }

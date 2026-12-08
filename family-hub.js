@@ -1510,6 +1510,7 @@ window.addEventListener('load', () => {
   bootStep('colors',          () => applyAppMode(appMode));
   bootStep('theme',           () => { applyTheme(appTheme); renderThemeButtons(); });
   bootStep('layout',          () => { applyLayout(appLayout); renderLayoutButtons(); renderPanelSlotPicker(); });
+  bootStep('panelArt',        loadPanelArt);
   bootStep('motion',          applyMotion);
   bootStep('wall display',    applyWallDisplay);
   bootStep('app title',       applyAppTitle);
@@ -5766,6 +5767,8 @@ function renderWeatherData(data) {
     };
     cardEl.style.setProperty('--wx-tint', tints[data.icon] || 'transparent');
   }
+  panelArtWx = data.icon;
+  applyPanelArt();
   document.getElementById('wHigh').textContent  = data.hi + '°';
   document.getElementById('wLow').textContent   = data.lo + '°';
   document.getElementById('wRain').textContent  = data.rain + '%';
@@ -13362,6 +13365,7 @@ function applyAppMode(mode) {
   if (effective === 'colorblind') document.body.classList.add('colorblind-mode');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = THEME_COLORS[effective] || THEME_COLORS.dark;
+  applyPanelArt();
 }
 
 // Keep 'auto' in sync with the device's day/night switch — mirrors the
@@ -13457,6 +13461,7 @@ function applyTheme(theme) {
     if (t.id !== 'tactile') document.body.classList.toggle('theme-' + t.id, t.id === theme);
   });
   applyThemeCaptions();
+  applyPanelArt();
 }
 
 function setTheme(theme) {
@@ -13724,6 +13729,45 @@ document.addEventListener('pointerdown', e => {
   if (e.target.closest('#yearCard, #panelYearBtn')) return;
   toggleYearDrawer(false);
 }, true);   // capture: some cards stop pointer events from bubbling
+
+// ── Panel art (Panels only) ──
+// Background pictures for panels, listed in art/manifest.json by theme, then
+// panel, then day/night. Day/night follows the resolved Colors (Light = day,
+// Dark = night); Accessible gets no art. Weather art is keyed by condition
+// (weather-<cond>), falling back storm -> rain and fog -> clouds. A panel with
+// no art keeps its flat --panel-fill-* color. applyPanelArt() only sets
+// --panel-art-<panel> on .layout; family-hub.css decides where it shows.
+let panelArt = null;      // the manifest, once loaded
+let panelArtWx = null;    // current weather condition, from renderWeather
+const WX_ART_KEY = { Clear: 'clear', Clouds: 'clouds', Rain: 'rain', Drizzle: 'rain', Snow: 'snow',
+  Thunderstorm: 'storm', Fog: 'fog', Mist: 'fog', Haze: 'fog' };
+const WX_ART_FALLBACK = { storm: 'rain', fog: 'clouds' };
+
+async function loadPanelArt() {
+  try {
+    const res = await fetch('art/manifest.json');
+    panelArt = res.ok ? await res.json() : {};
+  } catch (err) {
+    panelArt = {};
+    logError('panelArt', err);
+  }
+  applyPanelArt();
+}
+
+function applyPanelArt() {
+  const layout = document.querySelector('.layout');
+  if (!layout || !panelArt) return;
+  const cls = document.body.classList;
+  const time = cls.contains('colorblind-mode') ? null : cls.contains('light-mode') ? 'day' : 'night';
+  const set = panelArt[appTheme] || {};
+  const pick = key => (time && set[key]?.[time]) || null;
+  let wx = WX_ART_KEY[panelArtWx] || null;
+  let wxUrl = wx && pick('weather-' + wx);
+  if (!wxUrl && WX_ART_FALLBACK[wx]) wxUrl = pick('weather-' + WX_ART_FALLBACK[wx]);
+  const urls = { hero: pick('hero'), weather: wxUrl };
+  Object.entries(urls).forEach(([panel, url]) =>
+    layout.style.setProperty(`--panel-art-${panel}`, url ? `url("${url}")` : 'none'));
+}
 
 // ── More panel (Panels only) ──
 // Cards you tap (PANEL_MORE_CARDS) share the "more" slot (beside the hero
