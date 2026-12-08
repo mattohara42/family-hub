@@ -3,6 +3,18 @@
     "hero": {
       "day": "art/comic/hero-day.webp",
       "night": "art/comic/hero-night.webp"
+    },
+    "weather-clear": {
+      "day": "art/comic/weather-clear-day.webp",
+      "night": "art/comic/weather-clear-night.webp"
+    },
+    "weather-clouds": {
+      "day": "art/comic/weather-clouds-day.webp",
+      "night": "art/comic/weather-clouds-night.webp"
+    },
+    "weather-rain": {
+      "day": "art/comic/weather-rain-day.webp",
+      "night": "art/comic/weather-rain-night.webp"
     }
   }
 }
