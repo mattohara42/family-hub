@@ -299,6 +299,22 @@ const THEMES = [
 ];
 const _savedTheme   = localStorage.getItem('fh_theme');
 let appTheme        = THEMES.some(t => t.id === _savedTheme) ? _savedTheme : 'tactile';
+// Layout = the arrangement axis, orthogonal to Theme and Colors
+// (docs/layout-axis-plan.md). Per device, like fh_theme. Applied as
+// <html data-layout>; family-hub.css § Panels layout does the rest.
+// Not `layoutMode`: that's the older portrait/landscape setting.
+const LAYOUTS = [
+  { id: 'standard', icon: 'layout-dashboard', label: 'Standard' },
+  { id: 'panels',   icon: 'layout-grid',      label: 'Panels' },
+];
+const _savedLayout  = localStorage.getItem('fh_appLayout');
+let appLayout       = LAYOUTS.some(l => l.id === _savedLayout) ? _savedLayout : 'standard';
+// Panels only applies on a wide landscape screen; anything narrower (phones,
+// incl. a sideways phone at ≤500px tall) gets Standard whatever the setting.
+// Mirrors the @media around § Panels layout in family-hub.css; change together.
+const PANELS_MQ = window.matchMedia('(min-width: 900px) and (min-height: 501px) and (orientation: landscape)');
+const panelsActive = () => appLayout === 'panels' && PANELS_MQ.matches;
+document.documentElement.dataset.layout = appLayout;   // before first paint
 // Compute isMobile boolean for viewport-width-dependent logic
 // A phone turned sideways is ~930px wide but only ~430px tall, so width alone
 // handed it the desktop layout squeezed into a strip. Mirrors the CSS mobile
@@ -487,7 +503,7 @@ function resolvedWidgetOrder() {
  *  layout wide enough for three columns. Portrait and tablet widths stack the
  *  sidebar under the calendar, and a third column would squeeze the events. */
 function besideColumnActive() {
-  if (isMobile || (calView !== 'day' && calView !== 'agenda')) return false;
+  if (isMobile || panelsActive() || (calView !== 'day' && calView !== 'agenda')) return false;
   if (window.innerWidth <= 860) return false;
   const b = document.body.classList;
   return !(b.contains('portrait-mode') || (b.contains('auto-portrait') && !b.contains('force-landscape')));
@@ -1406,6 +1422,7 @@ window.addEventListener('load', () => {
   });
   bootStep('colors',          () => applyAppMode(appMode));
   bootStep('theme',           () => { applyTheme(appTheme); renderThemeButtons(); });
+  bootStep('layout',          () => { applyLayout(appLayout); renderLayoutButtons(); });
   bootStep('motion',          applyMotion);
   bootStep('wall display',    applyWallDisplay);
   bootStep('app title',       applyAppTitle);
@@ -1807,8 +1824,8 @@ function switchCalView(view) {
   calView = view;
   localStorage.setItem('fh_calView', view);
   ['month','week','day','agenda'].forEach(v => {
-    const btn = document.getElementById('viewTab_' + v);
-    if (btn) btn.classList.toggle('active', v === view);
+    // Header tabs, plus Panels' bottom strip (#panelTabs)
+    document.querySelectorAll(`#viewTab_${v}, #panelTab_${v}`).forEach(btn => btn.classList.toggle('active', v === view));
   });
   const sel = document.getElementById('calViewSelect');   // mobile's one-row header
   if (sel) sel.value = view;
@@ -13236,6 +13253,58 @@ function highlightThemeButtons() {
     if (btn) btn.className = 'btn btn-sm' + (appTheme === t.id ? ' btn-mode-active' : '');
   });
 }
+
+// ── Layout axis (Standard / Panels) ──
+// Unknown ids fall back to Standard, like applyTheme().
+function applyLayout(layout) {
+  if (!LAYOUTS.some(l => l.id === layout)) layout = 'standard';
+  appLayout = layout;
+  document.documentElement.dataset.layout = layout;
+  syncBesidePlacement();   // Panels has no beside column
+  updateHeroCard();
+}
+
+function setLayout(layout) {
+  const was = panelsActive();
+  applyLayout(layout);
+  localStorage.setItem('fh_appLayout', appLayout);
+  // Panels' calendar is a narrow column: Month doesn't fit, so land on Week.
+  if (!was && panelsActive() && calView === 'month') switchCalView('week');
+  highlightLayoutButtons();
+}
+
+function renderLayoutButtons() {
+  const wrap = document.getElementById('layoutButtons');
+  if (!wrap) return;
+  wrap.innerHTML = LAYOUTS.map(l =>
+    `<button type="button" id="layoutBtn-${l.id}" class="btn btn-sm" onclick="setLayout('${l.id}')" ` +
+    `style="flex:1;min-width:90px;display:flex;align-items:center;justify-content:center;gap:5px">${icon(l.icon)}${l.label}</button>`
+  ).join('');
+  highlightLayoutButtons();
+}
+
+function highlightLayoutButtons() {
+  LAYOUTS.forEach(l => {
+    const btn = document.getElementById('layoutBtn-' + l.id);
+    if (btn) btn.className = 'btn btn-sm' + (appLayout === l.id ? ' btn-mode-active' : '');
+  });
+}
+
+// Crossing the Panels breakpoint flips the beside-column gate.
+PANELS_MQ.addEventListener('change', () => { syncBesidePlacement(); updateHeroCard(); });
+
+// ── Hero card (Panels only) ──
+// Clock, date and the next event. Hidden in Standard by CSS; updateHeroCard()
+// skips the work while it isn't shown.
+function updateHeroCard() {
+  if (!panelsActive()) return;
+  const now = new Date();
+  const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+  set('heroTime', now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
+  set('heroDate', now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
+  set('heroNext', getNextCalendarEvent() || 'Nothing else today');
+}
+setInterval(updateHeroCard, 15000);
 
 function setAppMode(mode) {
   applyAppMode(mode);
