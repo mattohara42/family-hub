@@ -5394,7 +5394,7 @@ h2 > .ic, #settingsModalGear, .briefing-pill > .ic, .ic-lead { margin-right: .4e
 /* ── Card material (all from the material tokens on body) ── */
 body .card {
   background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  border: var(--card-border-width) solid var(--card-border);
   box-shadow: var(--card-shadow);
   backdrop-filter: var(--card-blur);
   -webkit-backdrop-filter: var(--card-blur);
@@ -5482,6 +5482,44 @@ body.theme-paper .week-event,
 body.theme-paper .day-event-pill,
 body.theme-paper .agenda-event { border-radius: var(--event-radius); }
 body.theme-paper .cal-month-nav button { font-family: var(--font-display); }
+
+/* ── Comic (structure tokens can't express) ── */
+body.theme-comic { background: var(--bg); }
+/* every event fill gets an ink outline instead of the soft depth */
+body.theme-comic :is(.cal-event, .cal-multiday-bar, .day-event-pill, .week-event, .agenda-event) {
+  border-radius: var(--event-radius);
+  box-shadow: var(--member-stripes, 0 0 transparent), inset 0 0 0 2px var(--card-border);
+}
+body.theme-comic .list-badge { border: 2px solid var(--card-border); border-radius: var(--chip-radius); }
+/* Narrator captions (THEME_CAPTIONS): a lettered box on the panel's corner */
+body.theme-comic .card-header h2.narrator-caption {
+  font-family: var(--font-display); font-weight: 400; text-transform: uppercase;
+  letter-spacing: .02em; background: var(--caption-bg); color: var(--caption-ink);
+  border: 2px solid var(--caption-ink); padding: 2px 8px;
+  flex: 0 1 auto; margin-right: auto;
+}
+body.theme-comic .card-header h2.narrator-caption .ic { display: none; }
+body.theme-comic .cal-caption {
+  font-family: var(--font-display); text-transform: uppercase; letter-spacing: .02em;
+  font-size: var(--text-base); background: var(--caption-bg); color: var(--caption-ink);
+  border: 2px solid var(--caption-ink); padding: 2px 8px;
+  width: fit-content; margin: 0 0 8px;
+}
+/* POW! (comicPow) */
+.comic-pow {
+  position: fixed; z-index: 9999; pointer-events: none;
+  font-family: var(--font-display); font-size: 1.6rem; line-height: 1;
+  color: var(--caption-ink); background: var(--caption-bg);
+  border: 3px solid var(--caption-ink); padding: 6px 10px;
+  clip-path: polygon(0 18%, 14% 0, 30% 14%, 50% 0, 66% 16%, 86% 2%, 100% 26%, 88% 50%, 100% 76%, 80% 88%, 70% 100%, 50% 86%, 30% 100%, 18% 84%, 0 92%, 10% 52%);
+  animation: comic-pow 650ms ease-out forwards;
+}
+@keyframes comic-pow {
+  0%   { transform: translate(-50%, -50%) scale(.3) rotate(-12deg); opacity: 0; }
+  30%  { transform: translate(-50%, -50%) scale(1.15) rotate(-6deg); opacity: 1; }
+  70%  { transform: translate(-50%, -60%) scale(1) rotate(-6deg); opacity: 1; }
+  100% { transform: translate(-50%, -80%) scale(.9) rotate(-6deg); opacity: 0; }
+}
 
 /* ── Screensaver ── */
 /* Idle-triggered full-screen photo slideshow (see SCREENSAVER_BACKLOG.md S1).
@@ -5726,6 +5764,7 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
       "todo todo todo todo shop shop shop shop meal meal bdgt bdgt"
       "tabs tabs tabs tabs tabs tabs tabs tabs tabs tabs ctrl ctrl";
     gap: var(--panel-gutter);
+    background: var(--panel-gutter-bg);
     --panel-more-tabs-h: 40px;
   }
   /* No card to put in "more" (all switched off): the hero takes the slot */
@@ -5776,7 +5815,7 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] .layout::before {
     content: ""; grid-area: meal;
     background: var(--panel-fill-meal, var(--card-bg));
-    border: 1px solid var(--card-border); border-radius: var(--radius);
+    border: var(--card-border-width) solid var(--card-border); border-radius: var(--radius);
     box-shadow: var(--card-shadow);
   }
 
@@ -5799,11 +5838,11 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   }
 
   /* Hero: clock, date, next event */
-  html[data-layout="panels"] #heroCard { justify-content: center; gap: 8px; padding: 24px 32px; }
+  html[data-layout="panels"] #heroCard { justify-content: center; gap: 8px; padding: 24px 32px; container-type: inline-size; }
   .hero-time {
     font-family: var(--font-display); font-weight: var(--display-weight);
-    font-size: clamp(3.5rem, 6.5vw, 8rem); line-height: 1; color: var(--text);
-    font-variant-numeric: tabular-nums;
+    font-size: clamp(3rem, 14cqi, 9rem); line-height: 1; color: var(--text);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .hero-date { font-size: var(--text-xl); color: var(--text); }
   .hero-next {

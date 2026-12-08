@@ -23,10 +23,24 @@ const report = (failures) => failures.map((f) => `${f.combo}: ${f.what} is ${f.w
 test('every look passes contrast', () => {
   const looks = T.looks(css);
   const names = looks.map((l) => l.name);
-  for (const theme of ['tactile', 'glass', 'paper']) for (const mode of ['dark', 'light', 'accessible']) {
+  for (const theme of ['tactile', 'glass', 'paper', 'comic']) for (const mode of ['dark', 'light', 'accessible']) {
     assert.ok(names.includes(`${theme}-${mode}`), `${theme}-${mode} is checked`);
   }
   assert.deepEqual(report(T.check(css, looks).failures), []);
+});
+
+test('Comic panel fills keep text readable', () => {
+  // The Panels layout paints each panel with --panel-fill-<area>; Comic sets
+  // them in day and night (Accessible keeps plain cards). Text, muted text
+  // and links on every fill must clear 4.5:1.
+  const areas = ['hero', 'more', 'wx', 'joke', 'wotd', 'todo', 'shop', 'meal', 'bdgt'];
+  const checks = areas.flatMap((a) => ['--ink', '--muted', '--link'].map((t) => ['text', t, `token:--panel-fill-${a}`]));
+  const looks = T.looks(css).filter((l) => l.name === 'comic-dark' || l.name === 'comic-light');
+  assert.equal(looks.length, 2);
+  // Narrator captions and POW!: one fixed pair in every Comic look
+  const captions = T.looks(css).filter((l) => l.name.startsWith('comic-'));
+  assert.deepEqual(report(T.check(css, captions, [['text', '--caption-ink', 'token:--caption-bg']]).failures), []);
+  assert.deepEqual(report(T.check(css, looks, checks).failures), []);
 });
 
 test('the check has teeth: the old Glass dark gray fails', () => {
