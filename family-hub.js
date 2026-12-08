@@ -13730,12 +13730,13 @@ document.addEventListener('pointerdown', e => {
 }, true);   // capture: some cards stop pointer events from bubbling
 
 // ── Panel art (Panels only) ──
-// Background pictures for panels, listed in art/manifest.json by theme, then
-// panel, then day/night. Day/night follows the resolved Colors (Light = day,
-// Dark = night); Accessible gets no art. Weather art is keyed by condition
-// (weather-<cond>), falling back storm -> rain and fog -> clouds. A panel with
-// no art keeps its flat --panel-fill-* color. applyPanelArt() only sets
-// --panel-art-<panel> on .layout; family-hub.css decides where it shows.
+// The clock (hero) panel's picture, listed in art/manifest.json by theme,
+// then picture, then day/night. Day/night follows the resolved Colors (Light =
+// day, Dark = night); Accessible gets no art. The weather pictures
+// (weather-<cond>) win, falling back storm -> rain and fog -> clouds, then to
+// the plain 'hero' picture; with none the panel keeps its flat fill.
+// applyPanelArt() only sets --panel-art-hero on .layout and .has-art on the
+// hero; family-hub.css decides how it shows.
 let panelArt = null;      // the manifest, once loaded
 let panelArtWx = null;    // current weather condition, from renderWeather
 const WX_ART_KEY = { Clear: 'clear', Clouds: 'clouds', Rain: 'rain', Drizzle: 'rain', Snow: 'snow',
@@ -13765,12 +13766,15 @@ function applyPanelArt() {
   const time = cls.contains('colorblind-mode') ? null : cls.contains('light-mode') ? 'day' : 'night';
   const set = panelArt[appTheme] || {};
   const pick = key => (time && set[key]?.[time]) || null;
-  let wx = WX_ART_KEY[panelArtWx] || null;
+  const wx = WX_ART_KEY[panelArtWx] || null;
   let wxUrl = wx && pick('weather-' + wx);
   if (!wxUrl && WX_ART_FALLBACK[wx]) wxUrl = pick('weather-' + WX_ART_FALLBACK[wx]);
-  const urls = { hero: pick('hero'), weather: wxUrl };
-  Object.entries(urls).forEach(([panel, url]) =>
-    layout.style.setProperty(`--panel-art-${panel}`, url ? `url("${url}")` : 'none'));
+  // The weather pictures go behind the clock, not the weather panel: the
+  // weather panel's text fought them (2026-12-08). The house picture is the
+  // fallback before weather loads or when the condition has no art.
+  const url = wxUrl || pick('hero');
+  layout.style.setProperty('--panel-art-hero', url ? `url("${url}")` : 'none');
+  document.getElementById('heroCard')?.classList.toggle('has-art', !!url);
 }
 
 // ── More panel (Panels only) ──
