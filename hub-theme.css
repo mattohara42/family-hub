@@ -588,7 +588,7 @@ body.theme-comic {
   --modal-scrim-blur: none;
   --panel-gutter: 10px;
   --panel-gutter-bg: var(--text);
-  /* narrator caption boxes and the POW! burst: butter and ink in every look */
+  /* narrator caption boxes and the POW burst: butter and ink in every look */
   --caption-bg: #f7e3a3;
   --caption-ink: #161616;
 }
