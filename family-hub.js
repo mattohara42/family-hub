@@ -1932,7 +1932,7 @@ function switchCalView(view) {
   calView = view;
   localStorage.setItem('fh_calView', view);
   ['month','week','day','agenda'].forEach(v => {
-    // Header tabs, plus Panels' bottom strip (#panelTabs)
+    // Header tabs, plus the Panels row inside the calendar panel (#panelTabs)
     document.querySelectorAll(`#viewTab_${v}, #panelTab_${v}`).forEach(btn => btn.classList.toggle('active', v === view));
   });
   const sel = document.getElementById('calViewSelect');   // mobile's one-row header

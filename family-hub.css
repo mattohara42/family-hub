@@ -5770,7 +5770,7 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
       "big  big  big  big  tall tall mid  mid  mid  side side side"
       "big  big  big  big  tall tall mid  mid  mid  side side side"
       "b1   b1   b1   b1   b2   b2   b2   b2   b3   b3   b4   b4"
-      "tabs tabs tabs tabs tabs tabs tick tick tick tick ctrl ctrl";
+      "tick tick tick tick tick tick tick tick tick tick ctrl ctrl";
     gap: var(--panel-gutter);
     background: var(--panel-gutter-bg);
     --panel-more-tabs-h: 40px;
@@ -5796,7 +5796,14 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] #todoCard     { grid-area: var(--place-todo, b1);       background: var(--panel-fill-todo, var(--card-bg)); }
   html[data-layout="panels"] #shopCard     { grid-area: var(--place-shopping, b2);   background: var(--panel-fill-shop, var(--card-bg)); }
   html[data-layout="panels"] #budgetCard   { grid-area: var(--place-budget, mid);     background: var(--panel-fill-bdgt, var(--card-bg)); }
-  html[data-layout="panels"] #panelTabs    { grid-area: tabs; display: flex; align-items: center; gap: 4px; }
+  /* View switcher: a row inside the calendar panel, under its header */
+  html[data-layout="panels"] #panelTabs    { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 0 16px 8px; }
+  /* Refocus as the phone's compact round ↺: the word got clipped beside the dates */
+  html[data-layout="panels"] #backToTodayBtn {
+    font-size: 0 !important; padding: 0 !important; width: 32px !important; height: 32px;
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+  }
+  html[data-layout="panels"] #backToTodayBtn::before { content: '\21BA'; font-size: 1.15rem; line-height: 1; }
   /* Small cards: one at a time (.carousel-on, renderPanelCarousel), dots on top */
   html[data-layout="panels"] .card.carousel-on { grid-area: var(--place-small, b4); }
   html[data-layout="panels"] #panelCarouselDots {
