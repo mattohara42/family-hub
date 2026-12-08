@@ -262,6 +262,11 @@ body {
   --modal-scrim: rgba(0,0,0,.7);
   --modal-scrim-blur: none;
   --scene: none;                  /* what Glass floats over (body.theme-glass) */
+  /* Panels layout (html[data-layout="panels"]): the gap between panels.
+     Each panel's background is --panel-fill-<area> (hero, more, wx, joke, wotd,
+     cal, todo, shop, meal, bdgt), which falls back to the card surface when
+     a theme doesn't set it; Comic will. */
+  --panel-gutter: 14px;
 
   /* ── Data colors, checked by tests/theme-contrast.test.js: text 4.5:1
      on cards, wells and modals, bars and focus rings 3:1. A status keeps
