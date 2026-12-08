@@ -15,6 +15,17 @@
     "weather-rain": {
       "day": "art/comic/weather-rain-day.webp",
       "night": "art/comic/weather-rain-night.webp"
+    },
+    "weather-fog": {
+      "day": "art/comic/weather-fog-day.webp",
+      "night": "art/comic/weather-fog-night.webp"
+    },
+    "weather-storm": {
+      "day": "art/comic/weather-storm-day.webp",
+      "night": "art/comic/weather-storm-night.webp"
+    },
+    "weather-snow": {
+      "night": "art/comic/weather-snow-night.webp"
     }
   }
 }
