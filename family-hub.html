@@ -224,7 +224,14 @@
     <button class="cal-view-tab" id="panelTab_week"   onclick="switchCalView('week')">Week</button>
     <button class="cal-view-tab" id="panelTab_day"    onclick="switchCalView('day')">Day</button>
     <button class="cal-view-tab" id="panelTab_agenda" onclick="switchCalView('agenda')">Agenda</button>
+    <button class="cal-view-tab" id="panelYearBtn" onclick="toggleYearDrawer()" aria-expanded="false" title="Year at a Glance"><svg class="ic" aria-hidden="true"><use href="#i-calendar-range"/></svg>Year</button>
   </div>
+
+  <!-- Panels layout only: dots that pick the small card the carousel shows (renderPanelCarousel) -->
+  <div id="panelCarouselDots" role="group" aria-label="Small cards"></div>
+
+  <!-- Panels layout only: news headlines and stock quotes scrolling along the bottom (renderPanelTicker) -->
+  <div id="panelTicker" aria-hidden="true"><div class="panel-ticker-track"></div></div>
 
   <!-- Left: calendar + 6-month strip stacked -->
   <div class="cal-column">
@@ -721,6 +728,7 @@
           <label>Layout</label>
           <div id="layoutButtons" style="display:flex;gap:8px;flex-wrap:wrap"></div>
           <div class="toggle-sub">Panels arranges everything in a fixed grid for a wall screen. Screens narrower than 900px stay on Standard. This device only.</div>
+          <div id="panelSlotPicker" class="panel-slot-picker" style="display:none"></div>
         </div>
         <div class="field">
           <label for="calPaletteSelect">Calendar colors</label>

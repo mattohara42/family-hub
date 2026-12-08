@@ -5752,55 +5752,96 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
    #bottomStrip) become display: contents, so every card is a grid item and
    is placed by grid-area; no card moves in the DOM. Below the media query
    (mirrored by PANELS_MQ in family-hub.js) the page stays Standard. */
-#heroCard, #panelTabs, #panelMoreTabs { display: none; }
+#heroCard, #panelTabs, #panelMoreTabs, #panelCarouselDots, #panelTicker { display: none; }
+/* Settings → Look & Feel → Layout: one dropdown per slot (renderPanelSlotPicker) */
+.panel-slot-picker { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.panel-slot-title { font-weight: var(--weight-semi); }
+.panel-slot-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: normal; }
+.panel-slot-row select { flex: 0 1 60%; }
+.panel-slot-picker .btn { align-self: flex-start; }
 @media (min-width: 900px) and (min-height: 501px) and (orientation: landscape) {
   html[data-layout="panels"] .layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-rows: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr) auto;
+    /* Slots, not content: what sits in each is --place-<content>
+       (applyPanelSlots(), PANEL_SLOTS in family-hub.js) */
     grid-template-areas:
-      "hero hero hero hero more more wx   wx   wx   cal  cal  cal"
-      "hero hero hero hero more more joke joke joke cal  cal  cal"
-      "hero hero hero hero more more wotd wotd wotd cal  cal  cal"
-      "todo todo todo todo shop shop shop shop meal meal bdgt bdgt"
-      "tabs tabs tabs tabs tabs tabs tabs tabs tabs tabs ctrl ctrl";
+      "big  big  big  big  tall tall top  top  top  side side side"
+      "big  big  big  big  tall tall mid  mid  mid  side side side"
+      "big  big  big  big  tall tall mid  mid  mid  side side side"
+      "b1   b1   b1   b1   b2   b2   b2   b2   b3   b3   b4   b4"
+      "tabs tabs tabs tabs tabs tabs tick tick tick tick ctrl ctrl";
     gap: var(--panel-gutter);
     background: var(--panel-gutter-bg);
     --panel-more-tabs-h: 40px;
   }
-  /* No card to put in "more" (all switched off): the hero takes the slot */
-  html[data-layout="panels"] .layout.no-panel-more {
-    grid-template-areas:
-      "hero hero hero hero hero hero wx   wx   wx   cal  cal  cal"
-      "hero hero hero hero hero hero joke joke joke cal  cal  cal"
-      "hero hero hero hero hero hero wotd wotd wotd cal  cal  cal"
-      "todo todo todo todo shop shop shop shop meal meal bdgt bdgt"
-      "tabs tabs tabs tabs tabs tabs tabs tabs tabs tabs ctrl ctrl";
-  }
   html[data-layout="panels"] :is(.cal-column, .cal-main-row, .sidebar, #bottomStrip) { display: contents; }
   /* Cards the plan gives no panel, plus Standard-only chrome */
-  html[data-layout="panels"] :is(.sidebar, #bottomStrip) > .card:not(#weatherCard, #dadjokeCard, #wotdCard, #todoCard, #shopCard, #budgetCard, #controlCard, .panel-more),
+  html[data-layout="panels"] :is(.sidebar, #bottomStrip) > .card:not(#weatherCard, #todoCard, #shopCard, #budgetCard, #controlCard, #yearCard, .panel-more, .carousel-on),
   html[data-layout="panels"] #yearStrip,
   html[data-layout="panels"] .cal-card-header .cal-view-tabs { display: none; }
 
-  html[data-layout="panels"] #heroCard     { grid-area: hero; background: var(--panel-fill-hero, var(--card-bg)); }
-  html[data-layout="panels"] #weatherCard  { grid-area: wx;   background: var(--panel-fill-wx,   var(--card-bg)); }
-  html[data-layout="panels"] #dadjokeCard  { grid-area: joke; background: var(--panel-fill-joke, var(--card-bg)); }
-  html[data-layout="panels"] #wotdCard     { grid-area: wotd; background: var(--panel-fill-wotd, var(--card-bg)); }
-  html[data-layout="panels"] .cal-card     { grid-area: cal;  background: var(--panel-fill-cal,  var(--cal-card-bg)); }
-  html[data-layout="panels"] #todoCard     { grid-area: todo; background: var(--panel-fill-todo, var(--card-bg)); }
-  html[data-layout="panels"] #shopCard     { grid-area: shop; background: var(--panel-fill-shop, var(--card-bg)); }
-  html[data-layout="panels"] #budgetCard   { grid-area: bdgt; background: var(--panel-fill-bdgt, var(--card-bg)); }
-  html[data-layout="panels"] #panelTabs    { grid-area: tabs; display: flex; align-items: center; }
+  html[data-layout="panels"] #heroCard     { grid-area: var(--place-hero, big);      background: var(--panel-fill-hero, var(--card-bg)); }
+  html[data-layout="panels"] #weatherCard  { grid-area: var(--place-weather, top);   background: var(--panel-fill-wx,   var(--card-bg)); }
+  html[data-layout="panels"] #dadjokeCard  { background: var(--panel-fill-joke, var(--card-bg)); }
+  html[data-layout="panels"] #wotdCard     { background: var(--panel-fill-wotd, var(--card-bg)); }
+  html[data-layout="panels"] .cal-card     { grid-area: var(--place-calendar, side); background: var(--panel-fill-cal,  var(--cal-card-bg)); }
+  html[data-layout="panels"] #todoCard     { grid-area: var(--place-todo, b1);       background: var(--panel-fill-todo, var(--card-bg)); }
+  html[data-layout="panels"] #shopCard     { grid-area: var(--place-shopping, b2);   background: var(--panel-fill-shop, var(--card-bg)); }
+  html[data-layout="panels"] #budgetCard   { grid-area: var(--place-budget, b4);     background: var(--panel-fill-bdgt, var(--card-bg)); }
+  html[data-layout="panels"] #panelTabs    { grid-area: tabs; display: flex; align-items: center; gap: 4px; }
+  /* Small cards: one at a time (.carousel-on, renderPanelCarousel), dots on top */
+  html[data-layout="panels"] .card.carousel-on { grid-area: var(--place-small, mid); }
+  html[data-layout="panels"] #panelCarouselDots {
+    grid-area: var(--place-small, mid); align-self: end; justify-self: center;
+    display: flex; gap: 8px; padding: 0 0 10px; z-index: 2;
+  }
+  .panel-dot {
+    width: 12px; height: 12px; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 2px solid var(--text); background: transparent;
+  }
+  .panel-dot.active { background: var(--text); }
+  @media (hover: none) { .panel-dot { width: 20px; height: 20px; } }
+  /* News and stocks ticker */
+  html[data-layout="panels"] #panelTicker {
+    grid-area: tick; display: flex; align-items: center; min-width: 0; overflow: hidden;
+    background: var(--card-bg); border: var(--card-border-width) solid var(--card-border);
+    border-radius: var(--radius); height: 36px; align-self: center;
+  }
+  html[data-layout="panels"] #panelTicker.empty { visibility: hidden; }
+  .panel-ticker-track {
+    display: inline-block; white-space: nowrap; padding-left: 100%;
+    font-size: var(--text-sm); color: var(--text);
+    animation: wx-scroll linear 60s infinite;
+  }
+  .panel-ticker-track .tick-sep { margin: 0 14px; color: var(--muted); }
+  .panel-ticker-track .tick-up   { color: var(--status-ok); }
+  .panel-ticker-track .tick-down { color: var(--status-over); }
+  @media (prefers-reduced-motion: reduce) {
+    .panel-ticker-track { animation: none; padding-left: 8px; }
+    html[data-layout="panels"] #panelTicker { overflow-x: auto; }
+  }
+  /* Year at a Glance: a drawer from the right edge (toggleYearDrawer()) */
+  html[data-layout="panels"] #yearCard {
+    position: fixed; top: 16px; right: 16px; bottom: 16px; z-index: 900;
+    width: min(440px, 32vw); margin: 0; overflow-y: auto;
+    background: var(--modal-bg); box-shadow: var(--modal-shadow);
+    transform: translateX(calc(100% + 24px)); visibility: hidden;
+    transition: transform .25s ease, visibility 0s linear .25s;
+  }
+  html.year-drawer-open[data-layout="panels"] #yearCard {
+    transform: none; visibility: visible; transition: transform .25s ease;
+  }
+  @media (prefers-reduced-motion: reduce) { html[data-layout="panels"] #yearCard { transition: none; } }
   /* "more": the tabs sit at the top of the slot and the chosen card
      (.panel-more, renderPanelMoreTabs) fills the rest of it */
   html[data-layout="panels"] #panelMoreTabs {
-    grid-area: more; align-self: start; display: flex; gap: 4px;
+    grid-area: var(--place-more, tall); align-self: start; display: flex; gap: 4px;
     height: var(--panel-more-tabs-h); overflow-x: auto; overflow-y: hidden;
   }
   html[data-layout="panels"] #panelMoreTabs .cal-view-tab { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; }
-  html[data-layout="panels"] .layout.no-panel-more #panelMoreTabs { display: none; }
   html[data-layout="panels"] .card.panel-more {
-    grid-area: more; margin: calc(var(--panel-more-tabs-h) + 6px) 0 0;
+    grid-area: var(--place-more, tall); margin: calc(var(--panel-more-tabs-h) + 6px) 0 0;
     min-width: 0; min-height: 0; display: flex; flex-direction: column;
     background: var(--panel-fill-more, var(--card-bg));
   }
@@ -5813,18 +5854,18 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   /* Meals has no card yet (it's a modal): the grid's own ::before holds its
      panel so the slot shows its fill instead of a hole. */
   html[data-layout="panels"] .layout::before {
-    content: ""; grid-area: meal;
+    content: ""; grid-area: var(--place-meals, b3);
     background: var(--panel-fill-meal, var(--card-bg));
     border: var(--card-border-width) solid var(--card-border); border-radius: var(--radius);
     box-shadow: var(--card-shadow);
   }
 
   /* Each panel keeps its own size and scrolls inside, never the page */
-  html[data-layout="panels"] :is(#heroCard, #weatherCard, #dadjokeCard, #wotdCard, #todoCard, #shopCard, #budgetCard) {
+  html[data-layout="panels"] :is(#heroCard, #weatherCard, #todoCard, #shopCard, #budgetCard, .carousel-on) {
     min-width: 0; min-height: 0; margin: 0;
     display: flex; flex-direction: column;
   }
-  html[data-layout="panels"] :is(#weatherCard, #dadjokeCard, #wotdCard, #todoCard, #shopCard, #budgetCard) > .card-body {
+  html[data-layout="panels"] :is(#weatherCard, #todoCard, #shopCard, #budgetCard, .carousel-on, #yearCard) > .card-body {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   }
   html[data-layout="panels"] .cal-card { min-width: 0; min-height: 0; }
