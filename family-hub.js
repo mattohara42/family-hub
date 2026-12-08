@@ -1507,7 +1507,7 @@ window.addEventListener('load', () => {
   });
   bootStep('colors',          () => applyAppMode(appMode));
   bootStep('theme',           () => { applyTheme(appTheme); renderThemeButtons(); });
-  bootStep('layout',          () => { applyLayout(appLayout); renderLayoutButtons(); });
+  bootStep('layout',          () => { applyLayout(appLayout); renderLayoutButtons(); renderPanelSlotPicker(); });
   bootStep('motion',          applyMotion);
   bootStep('wall display',    applyWallDisplay);
   bootStep('app title',       applyAppTitle);
@@ -8081,6 +8081,8 @@ async function loadNewsFeeds(force = false) {
 }
 
 function renderNewsCard(items) {
+  panelTickerNews = items || [];
+  renderPanelTicker();
   const el = document.getElementById('newsBody');
   if (!el) return;
   if (!items?.length) {
@@ -8194,6 +8196,8 @@ async function loadStockQuotes(force = false) {
 }
 
 function renderStockCard(quotes) {
+  panelTickerQuotes = quotes || [];
+  renderPanelTicker();
   const el = document.getElementById('stockBody');
   if (!el) return;
   if (!quotes?.length) {
@@ -13528,7 +13532,8 @@ function applyLayout(layout) {
   appLayout = layout;
   document.documentElement.dataset.layout = layout;
   syncBesidePlacement();   // Panels has no beside column
-  renderPanelMoreTabs();
+  applyPanelSlots();
+  applyWidgetVisibility(); // Year's card visibility differs under Panels; also renders the panels
   updateHeroCard();
 }
 
@@ -13539,6 +13544,7 @@ function setLayout(layout) {
   // Panels' calendar is a narrow column: Month doesn't fit, so land on Week.
   if (!was && panelsActive() && calView === 'month') switchCalView('week');
   highlightLayoutButtons();
+  renderPanelSlotPicker();
 }
 
 function renderLayoutButtons() {
@@ -13559,15 +13565,165 @@ function highlightLayoutButtons() {
 }
 
 // Crossing the Panels breakpoint flips the beside-column gate.
-PANELS_MQ.addEventListener('change', () => { syncBesidePlacement(); updateHeroCard(); });
+PANELS_MQ.addEventListener('change', () => { syncBesidePlacement(); applyWidgetVisibility(); updateHeroCard(); });
+
+// ── Panel slots (Panels only) ──
+// The grid has fixed slots (PANEL_SLOTS); which content sits in each is per
+// device (fh_panelSlots, slot -> content), picked in Settings → Look & Feel.
+// applyPanelSlots() sets --place-<content>: <slot> on .layout, and each
+// content's grid-area in family-hub.css reads that variable, so nothing is
+// reparented. Picking content that's already elsewhere swaps the two.
+const PANEL_SLOTS = [
+  { id: 'big',  label: 'Large, left' },
+  { id: 'tall', label: 'Tall, left of center' },
+  { id: 'top',  label: 'Top, middle' },
+  { id: 'mid',  label: 'Center' },
+  { id: 'side', label: 'Right column' },
+  { id: 'b1',   label: 'Bottom 1 (wide)' },
+  { id: 'b2',   label: 'Bottom 2 (wide)' },
+  { id: 'b3',   label: 'Bottom 3' },
+  { id: 'b4',   label: 'Bottom 4' },
+];
+const PANEL_CONTENTS = [
+  { id: 'hero',     label: 'Clock and next event' },
+  { id: 'more',     label: 'More cards (tabs)' },
+  { id: 'weather',  label: 'Weather' },
+  { id: 'small',    label: 'Quote, joke and word (rotating)' },
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'todo',     label: 'To-Do' },
+  { id: 'shopping', label: 'Shopping' },
+  { id: 'meals',    label: 'Meals' },
+  { id: 'budget',   label: 'Budget' },
+];
+const PANEL_SLOT_DEFAULTS = { big: 'hero', tall: 'more', top: 'weather', mid: 'small', side: 'calendar',
+  b1: 'todo', b2: 'shopping', b3: 'meals', b4: 'budget' };
+// A saved map must place every content exactly once, or it's ignored.
+function loadPanelSlots() {
+  const saved = lsGet('fh_panelSlots', null);
+  const ok = saved && PANEL_SLOTS.every(sl => PANEL_CONTENTS.some(c => c.id === saved[sl.id]))
+    && new Set(PANEL_SLOTS.map(sl => saved[sl.id])).size === PANEL_SLOTS.length;
+  return ok ? saved : { ...PANEL_SLOT_DEFAULTS };
+}
+let panelSlots = loadPanelSlots();
+
+function applyPanelSlots() {
+  const layout = document.querySelector('.layout');
+  if (!layout) return;
+  PANEL_SLOTS.forEach(sl => layout.style.setProperty(`--place-${panelSlots[sl.id]}`, sl.id));
+}
+
+function setPanelSlot(slot, content) {
+  const from = PANEL_SLOTS.find(sl => panelSlots[sl.id] === content)?.id;
+  if (from && from !== slot) panelSlots[from] = panelSlots[slot];
+  panelSlots[slot] = content;
+  localStorage.setItem('fh_panelSlots', JSON.stringify(panelSlots));
+  applyPanelSlots();
+  renderPanelSlotPicker();
+}
+
+function resetPanelSlots() {
+  panelSlots = { ...PANEL_SLOT_DEFAULTS };
+  localStorage.removeItem('fh_panelSlots');
+  applyPanelSlots();
+  renderPanelSlotPicker();
+}
+
+// Settings: one dropdown per slot, shown only while Panels is the layout.
+function renderPanelSlotPicker() {
+  const wrap = document.getElementById('panelSlotPicker');
+  if (!wrap) return;
+  wrap.style.display = appLayout === 'panels' ? '' : 'none';
+  if (appLayout !== 'panels') return;
+  wrap.innerHTML = '<div class="panel-slot-title">What goes where</div>' + PANEL_SLOTS.map(sl =>
+    `<label class="panel-slot-row"><span>${esc(sl.label)}</span>` +
+    `<select onchange="setPanelSlot('${sl.id}', this.value)">` +
+    PANEL_CONTENTS.map(c => `<option value="${c.id}"${panelSlots[sl.id] === c.id ? ' selected' : ''}>${esc(c.label)}</option>`).join('') +
+    `</select></label>`
+  ).join('') + '<button type="button" class="btn btn-sm" onclick="resetPanelSlots()">Reset arrangement</button>';
+}
+
+// ── Small-card carousel (Panels only) ──
+// Quote, Dad Joke and Word of the Day share one slot. The shown card gets
+// .carousel-on; it moves on every PANEL_CAROUSEL_MS, and a dot picks one
+// (which restarts the wait). Only cards this device shows take part.
+const PANEL_CAROUSEL_CARDS = ['quoteCard', 'dadjokeCard', 'wotdCard'];
+const PANEL_CAROUSEL_MS = 20000;
+let panelCarouselIdx = 0;
+let _panelCarouselTimer = null;
+
+function panelCarouselCards() {
+  return PANEL_CAROUSEL_CARDS.map(id => document.getElementById(id)).filter(el => el && el.style.display !== 'none');
+}
+
+function renderPanelCarousel() {
+  const cards = panelCarouselCards();
+  if (panelCarouselIdx >= cards.length) panelCarouselIdx = 0;
+  PANEL_CAROUSEL_CARDS.forEach(id => document.getElementById(id)?.classList.toggle('carousel-on', cards[panelCarouselIdx]?.id === id));
+  const dots = document.getElementById('panelCarouselDots');
+  if (dots) dots.innerHTML = cards.length < 2 ? '' : cards.map((el, i) => {
+    const label = esc((el.querySelector('.card-header h2')?.textContent || '').trim());
+    return `<button type="button" class="panel-dot${i === panelCarouselIdx ? ' active' : ''}" onclick="showPanelCarousel(${i})" ` +
+      `title="${label}" aria-label="${label}" aria-pressed="${i === panelCarouselIdx}"></button>`;
+  }).join('');
+  clearTimeout(_panelCarouselTimer);
+  if (panelsActive() && cards.length > 1) {
+    _panelCarouselTimer = setTimeout(() => showPanelCarousel(panelCarouselIdx + 1), PANEL_CAROUSEL_MS);
+  }
+}
+
+function showPanelCarousel(i) {
+  const n = panelCarouselCards().length || 1;
+  panelCarouselIdx = ((i % n) + n) % n;
+  renderPanelCarousel();
+}
+
+// ── News and stocks ticker (Panels only) ──
+// renderNewsCard()/renderStockCard() keep their last data here and re-render
+// the ticker. It shows what the News and Stocks widgets would, so each one's
+// Widget Layout switch still decides whether it appears.
+let panelTickerNews = [];
+let panelTickerQuotes = [];
+
+function renderPanelTicker() {
+  const box = document.getElementById('panelTicker');
+  const track = box?.querySelector('.panel-ticker-track');
+  if (!track) return;
+  const parts = [];
+  if (widgetVisibility.stock) panelTickerQuotes.forEach(q => {
+    const ch = q.regularMarketChangePercent;
+    const chg = ch == null ? '' : ` <span class="${ch >= 0 ? 'tick-up' : 'tick-down'}">${ch >= 0 ? '+' : ''}${ch.toFixed(2)}%</span>`;
+    parts.push(`<span class="tick-item"><b>${esc(q.symbol)}</b> $${esc(q.regularMarketPrice?.toFixed(2) ?? '—')}${chg}</span>`);
+  });
+  if (widgetVisibility.news) panelTickerNews.forEach(n =>
+    parts.push(`<span class="tick-item"><b>${esc(n.source)}</b> ${esc(n.title)}</span>`));
+  box.classList.toggle('empty', !parts.length);
+  // Two copies so the -50% scroll loops without a seam; slower for more text.
+  const run = parts.join('<span class="tick-sep">•</span>');
+  track.innerHTML = run ? `${run}<span class="tick-sep">•</span>${run}<span class="tick-sep">•</span>` : '';
+  track.style.animationDuration = `${Math.max(30, parts.length * 8)}s`;
+}
+
+// ── Year at a Glance drawer (Panels only) ──
+// The Year card slides in from the right edge over the grid. The bottom
+// strip's Year button and any tap outside the drawer close it.
+function toggleYearDrawer(open) {
+  const want = open ?? !document.documentElement.classList.contains('year-drawer-open');
+  document.documentElement.classList.toggle('year-drawer-open', want);
+  document.getElementById('panelYearBtn')?.setAttribute('aria-expanded', String(want));
+  document.getElementById('panelYearBtn')?.classList.toggle('active', want);
+}
+document.addEventListener('pointerdown', e => {
+  if (!document.documentElement.classList.contains('year-drawer-open')) return;
+  if (e.target.closest('#yearCard, #panelYearBtn')) return;
+  toggleYearDrawer(false);
+}, true);   // capture: some cards stop pointer events from bubbling
 
 // ── More panel (Panels only) ──
-// Cards with no panel of their own (PANEL_MORE_CARDS) share the tall "more"
-// slot beside the hero, one at a time, picked by icon tabs in #panelMoreTabs.
+// Cards you tap (PANEL_MORE_CARDS) share the "more" slot (beside the hero
+// by default), one at a time, picked by icon tabs in #panelMoreTabs.
 // Only cards the device shows (Widget Layout) get a tab. The chosen card gets
 // .panel-more, which family-hub.css places in the slot; nothing is reparented.
-const PANEL_MORE_CARDS = ['assistantCard', 'haCard', 'choreCard', 'countdownCard',
-  'quoteCard', 'newsCard', 'stockCard', 'yearCard'];
+const PANEL_MORE_CARDS = ['assistantCard', 'haCard', 'choreCard', 'countdownCard'];
 let panelMoreCard = localStorage.getItem('fh_panelMore') || '';
 
 function renderPanelMoreTabs() {
@@ -13577,7 +13733,20 @@ function renderPanelMoreTabs() {
     .filter(el => el && el.style.display !== 'none');
   const current = cards.find(el => el.id === panelMoreCard) || cards[0];
   PANEL_MORE_CARDS.forEach(id => document.getElementById(id)?.classList.toggle('panel-more', id === current?.id));
-  document.querySelector('.layout')?.classList.toggle('no-panel-more', !current);
+  renderPanelCarousel();
+  renderPanelTicker();
+  // Year lives in a drawer under Panels, whatever its Standard placement
+  const year = document.getElementById('yearCard');
+  if (year && panelsActive()) {
+    year.style.display = widgetVisibility.yearstrip ? '' : 'none';
+    // its Standard home may be the bottom strip, hidden above when it held no
+    // other card; under Panels the strip is display: contents, so let it be
+    const strip = document.getElementById('bottomStrip');
+    if (strip) strip.style.display = '';
+  }
+  const yearBtn = document.getElementById('panelYearBtn');
+  if (yearBtn) yearBtn.style.display = widgetVisibility.yearstrip ? '' : 'none';
+  if (!panelsActive() || !widgetVisibility.yearstrip) toggleYearDrawer(false);
   wrap.innerHTML = cards.map(el => {
     const h2 = el.querySelector('.card-header h2');
     const label = esc((h2?.textContent || '').trim());
@@ -14032,6 +14201,7 @@ function openSettings() {
   document.getElementById('modeDark').className            = 'btn btn-sm' + (appMode === 'dark'           ? ' btn-mode-active' : '');
   document.getElementById('modeColorblind').className      = 'btn btn-sm' + (appMode === 'colorblind'     ? ' btn-mode-active' : '');
   highlightThemeButtons();
+  renderPanelSlotPicker();
   renderBgPreview();
   const statusEl = document.getElementById('bgStatus');
   if (statusEl && bgPhotos.length) {
