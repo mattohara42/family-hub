@@ -263,7 +263,7 @@ body {
   --modal-scrim-blur: none;
   --scene: none;                  /* what Glass floats over (body.theme-glass) */
   /* Panels layout (html[data-layout="panels"]): the gap between panels.
-     Each panel's background is --panel-fill-<area> (hero, wx, joke, wotd,
+     Each panel's background is --panel-fill-<area> (hero, more, wx, joke, wotd,
      cal, todo, shop, meal, bdgt), which falls back to the card surface when
      a theme doesn't set it; Comic will. */
   --panel-gutter: 14px;

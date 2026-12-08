@@ -699,6 +699,7 @@ function applyWidgetVisibility() {
     const hasVisible = [...strip.children].some(c => c.style.display !== 'none');
     strip.style.display = hasVisible ? '' : 'none';
   });
+  renderPanelMoreTabs();
 }
 
 // ── Budget ───────────────────────────────────────────────────────────────────
@@ -13261,6 +13262,7 @@ function applyLayout(layout) {
   appLayout = layout;
   document.documentElement.dataset.layout = layout;
   syncBesidePlacement();   // Panels has no beside column
+  renderPanelMoreTabs();
   updateHeroCard();
 }
 
@@ -13292,6 +13294,39 @@ function highlightLayoutButtons() {
 
 // Crossing the Panels breakpoint flips the beside-column gate.
 PANELS_MQ.addEventListener('change', () => { syncBesidePlacement(); updateHeroCard(); });
+
+// ── More panel (Panels only) ──
+// Cards with no panel of their own (PANEL_MORE_CARDS) share the tall "more"
+// slot beside the hero, one at a time, picked by icon tabs in #panelMoreTabs.
+// Only cards the device shows (Widget Layout) get a tab. The chosen card gets
+// .panel-more, which family-hub.css places in the slot; nothing is reparented.
+const PANEL_MORE_CARDS = ['assistantCard', 'haCard', 'choreCard', 'countdownCard',
+  'quoteCard', 'newsCard', 'stockCard', 'yearCard'];
+let panelMoreCard = localStorage.getItem('fh_panelMore') || '';
+
+function renderPanelMoreTabs() {
+  const wrap = document.getElementById('panelMoreTabs');
+  if (!wrap) return;
+  const cards = PANEL_MORE_CARDS.map(id => document.getElementById(id))
+    .filter(el => el && el.style.display !== 'none');
+  const current = cards.find(el => el.id === panelMoreCard) || cards[0];
+  PANEL_MORE_CARDS.forEach(id => document.getElementById(id)?.classList.toggle('panel-more', id === current?.id));
+  document.querySelector('.layout')?.classList.toggle('no-panel-more', !current);
+  wrap.innerHTML = cards.map(el => {
+    const h2 = el.querySelector('.card-header h2');
+    const label = esc((h2?.textContent || '').trim());
+    const ic = h2?.querySelector('use')?.getAttribute('href')?.replace('#i-', '') || 'layout-grid';
+    return `<button type="button" class="cal-view-tab${el === current ? ' active' : ''}" ` +
+      `onclick="setPanelMoreCard('${el.id}')" title="${label}" aria-label="${label}" ` +
+      `aria-pressed="${el === current}">${icon(ic)}</button>`;
+  }).join('');
+}
+
+function setPanelMoreCard(id) {
+  panelMoreCard = id;
+  localStorage.setItem('fh_panelMore', id);
+  renderPanelMoreTabs();
+}
 
 // ── Hero card (Panels only) ──
 // Clock, date and the next event. Hidden in Standard by CSS; updateHeroCard()

@@ -5653,22 +5653,32 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
    #bottomStrip) become display: contents, so every card is a grid item and
    is placed by grid-area; no card moves in the DOM. Below the media query
    (mirrored by PANELS_MQ in family-hub.js) the page stays Standard. */
-#heroCard, #panelTabs { display: none; }
+#heroCard, #panelTabs, #panelMoreTabs { display: none; }
 @media (min-width: 900px) and (min-height: 501px) and (orientation: landscape) {
   html[data-layout="panels"] .layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
     grid-template-rows: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr) auto;
+    grid-template-areas:
+      "hero hero hero hero more more wx   wx   wx   cal  cal  cal"
+      "hero hero hero hero more more joke joke joke cal  cal  cal"
+      "hero hero hero hero more more wotd wotd wotd cal  cal  cal"
+      "todo todo todo todo shop shop shop shop meal meal bdgt bdgt"
+      "tabs tabs tabs tabs tabs tabs tabs tabs tabs tabs ctrl ctrl";
+    gap: var(--panel-gutter);
+    --panel-more-tabs-h: 40px;
+  }
+  /* No card to put in "more" (all switched off): the hero takes the slot */
+  html[data-layout="panels"] .layout.no-panel-more {
     grid-template-areas:
       "hero hero hero hero hero hero wx   wx   wx   cal  cal  cal"
       "hero hero hero hero hero hero joke joke joke cal  cal  cal"
       "hero hero hero hero hero hero wotd wotd wotd cal  cal  cal"
       "todo todo todo todo shop shop shop shop meal meal bdgt bdgt"
       "tabs tabs tabs tabs tabs tabs tabs tabs tabs tabs ctrl ctrl";
-    gap: var(--panel-gutter);
   }
   html[data-layout="panels"] :is(.cal-column, .cal-main-row, .sidebar, #bottomStrip) { display: contents; }
   /* Cards the plan gives no panel, plus Standard-only chrome */
-  html[data-layout="panels"] :is(.sidebar, #bottomStrip) > .card:not(#weatherCard, #dadjokeCard, #wotdCard, #todoCard, #shopCard, #budgetCard, #controlCard),
+  html[data-layout="panels"] :is(.sidebar, #bottomStrip) > .card:not(#weatherCard, #dadjokeCard, #wotdCard, #todoCard, #shopCard, #budgetCard, #controlCard, .panel-more),
   html[data-layout="panels"] #yearStrip,
   html[data-layout="panels"] .cal-card-header .cal-view-tabs { display: none; }
 
@@ -5681,6 +5691,24 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] #shopCard     { grid-area: shop; background: var(--panel-fill-shop, var(--card-bg)); }
   html[data-layout="panels"] #budgetCard   { grid-area: bdgt; background: var(--panel-fill-bdgt, var(--card-bg)); }
   html[data-layout="panels"] #panelTabs    { grid-area: tabs; display: flex; align-items: center; }
+  /* "more": the tabs sit at the top of the slot and the chosen card
+     (.panel-more, renderPanelMoreTabs) fills the rest of it */
+  html[data-layout="panels"] #panelMoreTabs {
+    grid-area: more; align-self: start; display: flex; gap: 4px;
+    height: var(--panel-more-tabs-h); overflow-x: auto; overflow-y: hidden;
+  }
+  html[data-layout="panels"] #panelMoreTabs .cal-view-tab { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; }
+  html[data-layout="panels"] .layout.no-panel-more #panelMoreTabs { display: none; }
+  html[data-layout="panels"] .card.panel-more {
+    grid-area: more; margin: calc(var(--panel-more-tabs-h) + 6px) 0 0;
+    min-width: 0; min-height: 0; display: flex; flex-direction: column;
+    background: var(--panel-fill-more, var(--card-bg));
+  }
+  html[data-layout="panels"] .card.panel-more > .card-body {
+    flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  }
+  /* The Assistant's conversation fills the tall slot instead of its 260px cap */
+  html[data-layout="panels"] #assistantCard.panel-more .assistant-messages { flex: 1; max-height: none; }
   html[data-layout="panels"] #controlCard  { grid-area: ctrl; align-self: center; overflow: visible; }
   /* Meals has no card yet (it's a modal): the grid's own ::before holds its
      panel so the slot shows its fill instead of a hole. */
@@ -5713,7 +5741,7 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] #heroCard { justify-content: center; gap: 8px; padding: 24px 32px; }
   .hero-time {
     font-family: var(--font-display); font-weight: var(--display-weight);
-    font-size: clamp(4rem, 9vw, 10rem); line-height: 1; color: var(--text);
+    font-size: clamp(3.5rem, 6.5vw, 8rem); line-height: 1; color: var(--text);
     font-variant-numeric: tabular-nums;
   }
   .hero-date { font-size: var(--text-xl); color: var(--text); }
