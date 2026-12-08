@@ -25,6 +25,7 @@
       "night": "art/comic/weather-storm-night.webp"
     },
     "weather-snow": {
+      "day": "art/comic/weather-snow-day.webp",
       "night": "art/comic/weather-snow-night.webp"
     }
   }
