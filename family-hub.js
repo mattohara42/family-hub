@@ -1155,9 +1155,77 @@ function scheduleTokenRefresh() {
   clearTimeout(tokenRefreshTimer);
   if (!tokenExpiresAt) return;
   const delay = Math.max(0, tokenExpiresAt - TOKEN_SKEW_MS - Date.now());
-  tokenRefreshTimer = setTimeout(() => {
-    if (tokenClient) tokenClient.requestAccessToken({ prompt: '' });
-  }, delay);
+  tokenRefreshTimer = setTimeout(silentTokenRefresh, delay);
+}
+
+// A background renewal still opens a Google pop-up. Normally it closes itself
+// within seconds, but when Google wants a tap (account chooser, consent) the
+// pop-up just waits, and on the wall panel it opens maximized over the hub.
+// One sat there from 12:47 AM until morning on 2026-11-26 and went stale into
+// Google's bare "400, malformed" page, which can't be dismissed by touch.
+// So we keep a handle on the pop-up (GIS calls window.open synchronously
+// inside requestAccessToken), close it if no token arrives in time, and show
+// our own "Sign in again" bar instead. Only for background renewals: a sign-in
+// someone started (signIn(), a write via ensureFreshToken()) is left alone.
+const SILENT_REFRESH_WAIT_MS = 30000;  // a good renewal takes ~5 s on the Pi
+let silentRefreshPopup   = null;
+let silentRefreshTimer   = null;       // watchdog; non-null while a renewal is in flight
+let googleSignInLapsed   = false;      // renewal failed; a person has to sign in
+
+// Options for a quiet renewal. login_hint names the signed-in account, so
+// Google can skip the account chooser when the browser holds more than one
+// Google login or its session needs re-confirming (the chooser is what
+// stranded the panel's pop-up on 2026-11-26). Untested on the Pi: if the
+// chooser still appears, silentTokenRefresh()'s watchdog still catches it.
+function quietTokenRequest() {
+  const opts = { prompt: '' };
+  if (currentUser && currentUser.email) opts.login_hint = currentUser.email;
+  return opts;
+}
+
+function silentTokenRefresh() {
+  if (!tokenClient) return;
+  endSilentRefresh();
+  const realOpen = window.open;
+  window.open = function (...args) {
+    silentRefreshPopup = realOpen.apply(window, args);
+    return silentRefreshPopup;
+  };
+  try { tokenClient.requestAccessToken(quietTokenRequest()); }
+  finally { window.open = realOpen; }
+  silentRefreshTimer = setTimeout(() => silentRefreshFailed('no answer in 30 s'), SILENT_REFRESH_WAIT_MS);
+}
+
+// Stop watching the current renewal; close its pop-up if it's still up.
+// Returns true if a pop-up was still open and we closed it.
+function endSilentRefresh() {
+  clearTimeout(silentRefreshTimer);
+  silentRefreshTimer = null;
+  const popup = silentRefreshPopup;
+  silentRefreshPopup = null;
+  if (!popup || popup.closed) return false;
+  popup.close();
+  return true;
+}
+
+function silentRefreshFailed(reason) {
+  if (!silentRefreshTimer) return;     // not a background renewal
+  const hadPopup = !!silentRefreshPopup && !silentRefreshPopup.closed;
+  const popup = silentRefreshPopup;
+  endSilentRefresh();
+  // popup.closed reads true right after close() when it worked; false would
+  // mean Google cut the window off from us and it may still be on screen.
+  const closeNote = hadPopup ? (popup.closed ? ', closed its window' : ', could NOT close its window') : '';
+  logError('Google sign-in', `Background renewal failed (${reason})${closeNote}`);
+  setGoogleSignInLapsed(true);
+  settleTokenWaiters(new Error('Google sign-in needs a tap. Use "Sign in again".'));
+}
+
+function setGoogleSignInLapsed(lapsed) {
+  googleSignInLapsed = lapsed;
+  const bar = document.getElementById('calSignInLapsed');
+  if (bar) bar.style.display = lapsed && currentUser ? '' : 'none';
+  updateStatusPill();
 }
 
 // Resolve with a valid access token, silently refreshing first if the current
@@ -1179,7 +1247,8 @@ function ensureFreshToken() {
       reject(new Error('Sign-in timed out — please sign in with Google again.'));
     }, 20000);
     tokenWaiters.push(waiter);
-    tokenClient.requestAccessToken({ prompt: '' });
+    endSilentRefresh();   // GIS reuses one pop-up window; don't let the watchdog close this one
+    tokenClient.requestAccessToken(quietTokenRequest());
   });
 }
 
@@ -1444,6 +1513,7 @@ window.addEventListener('load', () => {
   bootStep('app title',       applyAppTitle);
   bootStep('assistant name',  applyAssistantName);
   bootStep('calendar palette', applyCalPalette);
+  bootStep('color swatches',  setupColorSwatches);
   bootStep('layout mode',     applyLayoutMode);
   bootStep('TV mode', () => {
     if (new URLSearchParams(location.search).get('tv') === '1') tvMode = true;
@@ -1542,15 +1612,22 @@ function settleBoot() {
 
 function initGoogleAuth() {
   if (!isConfigured) return;   // empty client_id makes GIS throw; the banner explains
+  // Both onGsiLoad() and the load handler call this; when GIS loads first
+  // (it's usually cached) the second call made a second client and a second
+  // sign-in pop-up at every startup.
+  if (tokenClient) return;
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: GOOGLE_CLIENT_ID,
     scope: GOOGLE_SCOPES,
     callback: async (resp) => {
       if (resp.error) {
         console.error('OAuth error', resp);
+        silentRefreshFailed(resp.error);
         settleTokenWaiters(new Error(resp.error));   // unblock any pending write
         return;
       }
+      endSilentRefresh();
+      setGoogleSignInLapsed(false);
       googleToken = resp.access_token;
       // Track expiry so we can refresh before it lapses. expires_in is seconds.
       const ttl = Number(resp.expires_in) || 3600;
@@ -1583,6 +1660,13 @@ function initGoogleAuth() {
         } catch(e) { console.error('userinfo fetch failed', e); }
       }
       loadAllCalendars();
+    },
+    // Pop-up blocked, or closed before it answered. Without this a blocked
+    // renewal left nothing on screen and the calendar quietly went stale.
+    error_callback: (err) => {
+      console.warn('OAuth pop-up error', err);
+      silentRefreshFailed(err && err.type || 'pop-up error');
+      settleTokenWaiters(new Error(err && err.message || 'Google sign-in pop-up failed'));
     }
   });
 
@@ -1592,7 +1676,7 @@ function initGoogleAuth() {
     currentUser = saved;
     onSignedIn();
     // Silently refresh token (no prompt)
-    tokenClient.requestAccessToken({ prompt: '' });
+    silentTokenRefresh();
   }
 }
 
@@ -1602,6 +1686,7 @@ function signIn() {
     alert('Google sign-in is still loading, please try again in a moment.');
     return;
   }
+  endSilentRefresh();     // GIS reuses one pop-up window; don't let the watchdog close this one
   tokenClient.requestAccessToken({ prompt: 'consent' });
 }
 
@@ -1609,9 +1694,11 @@ function signOut() {
   if (googleToken) google.accounts.oauth2.revoke(googleToken);
   firebase.auth().signOut().catch(() => {});
   clearTimeout(tokenRefreshTimer);
+  endSilentRefresh();
   tokenExpiresAt = 0;
   settleTokenWaiters(new Error('Signed out'));
   currentUser = null; googleToken = null;
+  setGoogleSignInLapsed(false);
   localStorage.removeItem('fh_user');
   document.getElementById('calNotSignedIn').style.display = '';
   calEventCache = {};
@@ -1644,7 +1731,7 @@ function updateStatusPill() {
   const googleOk   = !!currentUser;
   const calOk      = googleOk && (typeof calendarMeta !== 'undefined') && calendarMeta.length > 0;
   const weatherOk  = !!(typeof weatherLocations !== 'undefined' && weatherLocations.length > 0);
-  const allOk      = firebaseOk && googleOk && calOk && weatherOk;
+  const allOk      = firebaseOk && googleOk && !googleSignInLapsed && calOk && weatherOk;
 
   const pill = document.getElementById('statusPill');
   if (!pill) return;
@@ -1708,10 +1795,12 @@ function renderCtrlStatusView() {
     },
     {
       label: 'Google Sign-in',
-      desc:  googleOk
-        ? `Signed in as ${currentUser.name || currentUser.email}`
-        : 'Required for Calendar access and Google Photos',
-      ok: googleOk
+      desc:  googleOk && googleSignInLapsed
+        ? 'Sign-in ran out and couldn\'t renew by itself. Tap Sign in with Google'
+        : googleOk
+          ? `Signed in as ${currentUser.name || currentUser.email}`
+          : 'Required for Calendar access and Google Photos',
+      ok: googleOk && !googleSignInLapsed
     },
     {
       label: 'Google Calendar',
@@ -1745,7 +1834,7 @@ function renderCtrlStatusView() {
   // Sign-in / sign-out button visibility
   const signIn  = document.getElementById('signInBtn');
   const signOut = document.getElementById('signOutBtn');
-  if (signIn)  signIn.style.display  = googleOk ? 'none' : '';
+  if (signIn)  signIn.style.display  = googleOk && !googleSignInLapsed ? 'none' : '';
   if (signOut) signOut.style.display = googleOk ? ''     : 'none';
 }
 
@@ -5365,7 +5454,8 @@ function renderWeatherNav() {
 }
 
 /** Active severe-weather alerts from the U.S. National Weather Service (free, keyless,
- *  US-only). Returns [{ event, headline, severity }]; [] on any failure or non-US point. */
+ *  US-only). Returns [{ event, headline, severity, ends }]; [] on any failure or non-US
+ *  point. ends is an ISO time or null; NWS sometimes leaves it out, so expires stands in. */
 async function fetchNwsAlerts(lat, lon) {
   try {
     const r = await fetch(`https://api.weather.gov/alerts/active?point=${lat},${lon}`,
@@ -5374,10 +5464,12 @@ async function fetchNwsAlerts(lat, lon) {
     const d = await r.json();
     const order = { Extreme: 0, Severe: 1, Moderate: 2, Minor: 3, Unknown: 4 };
     return (d.features || [])
+      .filter(f => (f.properties?.status || 'Actual') === 'Actual')   // drop Test/Exercise
       .map(f => ({
         event:    f.properties?.event    || 'Weather Alert',
         headline: f.properties?.headline || '',
         severity: f.properties?.severity || 'Unknown',
+        ends:     f.properties?.ends || f.properties?.expires || null,
       }))
       .sort((a, b) => (order[a.severity] ?? 9) - (order[b.severity] ?? 9));
   } catch { return []; }
@@ -5759,6 +5851,8 @@ function renderWeatherData(data) {
   // ── Sun-path arc ──
   renderSunArc(data);
 
+  renderWeatherAlerts(data);
+
   // ── Weather ticker ──
   if (wxTickerEnabled) {
     renderWeatherTicker(data);
@@ -5849,6 +5943,7 @@ setInterval(async () => {
   const cached = city && weatherCache[city.toLowerCase().trim()];
   if (cached && Date.now() - cached.ts < WX_CACHE_TTL) {
     renderSunArc(lastWxData);
+    renderWeatherAlerts(lastWxData);
     if (weatherForecastMode === 'radar') refreshRadarLayerIfStale();
     return;
   }
@@ -6115,6 +6210,37 @@ function getMoonPhase(date = new Date()) {
   return { emoji: p.emoji, name: p.name };
 }
 
+// ── Weather alerts ──
+// NWS alerts get a banner at the top of the weather card, shown only while one
+// is in effect. It used to be the first line of the ticker, so turning "Weather
+// tickers" off hid every alert with it (a Wind Advisory went unseen, 2026-12-06).
+// The minute timer re-runs this, so an alert drops off when it ends rather than
+// at the next 30-minute weather refresh.
+function activeWxAlerts(alerts, now = Date.now()) {
+  return (alerts || []).filter(a => !a.ends || Date.parse(a.ends) > now);
+}
+
+function wxAlertUntil(ends) {
+  const t = Date.parse(ends || '');
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '');
+  const sameDay = d.toDateString() === new Date().toDateString();
+  return ' until ' + (sameDay ? time : d.toLocaleDateString([], { weekday: 'short' }) + ' ' + time);
+}
+
+function renderWeatherAlerts(data) {
+  const el = document.getElementById('wxAlerts');
+  if (!el) return;
+  const alerts = activeWxAlerts(data?.alerts);
+  el.style.display = alerts.length ? '' : 'none';
+  el.innerHTML = alerts.map(a => {
+    const sev = (a.severity === 'Extreme' || a.severity === 'Severe') ? 'severe' : 'moderate';
+    return `<div class="wx-alert wx-alert-${sev}" role="alert" title="${esc(a.headline || a.event)}">`
+      + `⚠️ <strong>${esc(a.event)}</strong>${esc(wxAlertUntil(a.ends))}</div>`;
+  }).join('');
+}
+
 function renderWeatherTicker(data) {
   const ticker = document.getElementById('wxTicker');
   const track  = document.getElementById('wxTickerTrack');
@@ -6123,12 +6249,8 @@ function renderWeatherTicker(data) {
   const aqiColors = ['', '#4caf82', '#a8d84e', '#f5c542', '#f5822a', '#e05c2a'];
   const segments  = [];
 
-  // Severe-weather alerts first (highest priority), colored by NWS severity
-  const sevColor = { Extreme: '#e53935', Severe: '#e53935', Moderate: '#f5822a', Minor: '#f5c542', Unknown: '#f5c542' };
-  (data.alerts || []).forEach(a => {
-    const c = sevColor[a.severity] || '#f5c542';
-    segments.push(`<span style="color:${c};font-weight:700">⚠️ ${esc(a.headline || a.event)}</span>`);
-  });
+  // Severe-weather alerts are not here: they get their own banner
+  // (renderWeatherAlerts), so turning the ticker off can't hide them.
 
   // Precipitation start time
   if (data.rainStartTime) {
@@ -10946,7 +11068,7 @@ const EASTER_EGG_FRANCHISES = [
     t => {
       if (!/you can'?t handle the truth/.test(t)) return null;
       const today = localDateKey(new Date());
-      const overdue = todoItems.filter(i => !i.done && i.date && i.date < today);
+      const overdue = todoItems.filter(i => !i.done && i.dueDate && i.dueDate < today);
       const uncheckedShop = shopItemsCache.filter(i => !i.done);
       const unplanned = !((mealPlan[today] || {}).breakfast || (mealPlan[today] || {}).lunch || (mealPlan[today] || {}).dinner);
       const lines = [];
@@ -10973,7 +11095,7 @@ const EASTER_EGG_FRANCHISES = [
     t => {
       if (!/houston,? we (have|'?ve got) a problem/.test(t)) return null;
       const today = localDateKey(new Date());
-      const overdue = todoItems.filter(i => !i.done && i.date && i.date < today);
+      const overdue = todoItems.filter(i => !i.done && i.dueDate && i.dueDate < today);
       const uncheckedShop = shopItemsCache.filter(i => !i.done);
       const unplanned = !((mealPlan[today] || {}).breakfast || (mealPlan[today] || {}).lunch || (mealPlan[today] || {}).dinner);
       const lines = [];
@@ -13015,6 +13137,88 @@ const EMOJI_PICKER_OPTIONS = [
   '🐬','🎵','💫','✨','🔮','🧩','🦁','🌿',
   '🎪','🚀','🎭','🎁','🎉','🐘','🌋','🏕️',
 ];
+
+// ── Color swatches ──
+// Every <input type="color"> in the app opens this fixed set instead of the
+// browser's full picker: a free pick like bright yellow or a pale khaki gave
+// unreadable white text, and Wall display darkened it into a different color
+// (yellow came out olive). Each swatch keeps white text at 3:1 or better
+// (luminance under 0.30), so readableTextOn() and eventFill() leave it alone
+// on every device. The input stays the source of truth: a pick sets its value
+// and fires input + change, so each picker's own save handler runs unchanged.
+// A color saved before this stays as it is until someone picks a new one.
+const COLOR_SWATCHES = [
+  ['Tomato', '#D14836'], ['Tangerine', '#D9692A'], ['Mustard', '#A27F11'], ['Khaki', '#9C8A5A'],
+  ['Olive',  '#7C8A2E'], ['Sage',      '#5E8C61'], ['Green',   '#2E8B57'], ['Teal',  '#1F8A8A'],
+  ['Sky',    '#357BB8'], ['Blue',      '#3F5FBF'], ['Indigo',  '#5B4FC4'], ['Lavender', '#8A6FCF'],
+  ['Purple', '#8E44AD'], ['Pink',      '#C2477F'], ['Brown',   '#8B5A3C'], ['Graphite', '#616A75'],
+];
+
+function closeColorSwatches() {
+  document.getElementById('colorSwatchPop')?.remove();
+}
+
+function openColorSwatches(input, fromKeyboard) {
+  closeColorSwatches();
+  const pop = document.createElement('div');
+  pop.id = 'colorSwatchPop';
+  pop.className = 'color-swatch-pop';
+  pop.setAttribute('role', 'listbox');
+  pop.setAttribute('aria-label', 'Color');
+  const current = input.value.toLowerCase();
+  COLOR_SWATCHES.forEach(([name, hex]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'color-swatch' + (hex.toLowerCase() === current ? ' selected' : '');
+    b.style.background = hex;
+    b.title = name;
+    b.setAttribute('aria-label', name);
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', String(hex.toLowerCase() === current));
+    b.onclick = () => {
+      closeColorSwatches();
+      input.value = hex.toLowerCase();
+      input.dispatchEvent(new Event('input',  { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      // Hand focus back only to a keyboard user. Focusing a color input opens
+      // iOS's own color sheet, which then popped up right after every pick.
+      if (fromKeyboard) input.focus();
+    };
+    pop.appendChild(b);
+  });
+  // On <body>, not inside the settings card: a backdrop-filter ancestor traps
+  // position: fixed (the SMS popover gotcha).
+  document.body.appendChild(pop);
+  const anchor = input.closest('.cal-color-wrap') || input;
+  const r = anchor.getBoundingClientRect();
+  const w = pop.offsetWidth, h = pop.offsetHeight, gap = 6;
+  const top = r.bottom + gap + h <= window.innerHeight ? r.bottom + gap : Math.max(gap, r.top - gap - h);
+  pop.style.top  = top + 'px';
+  pop.style.left = Math.min(Math.max(gap, r.left), window.innerWidth - w - gap) + 'px';
+  (pop.querySelector('.selected') || pop.firstChild).focus();
+}
+
+function setupColorSwatches() {
+  // Capture phase, so it runs before (and cancels) the browser's own picker,
+  // for inputs that exist now and ones settings renders later.
+  document.addEventListener('click', e => {
+    const input = e.target.closest?.('input[type=color]');
+    if (input) {
+      e.preventDefault();
+      if (!input.disabled) openColorSwatches(input, e.detail === 0); // detail 0: Enter/Space, not a tap
+      return;
+    }
+    if (!e.target.closest?.('#colorSwatchPop')) closeColorSwatches();
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('colorSwatchPop')) {
+      e.stopPropagation(); // close just the swatches, not the settings modal under them
+      closeColorSwatches();
+    }
+  }, true);
+  window.addEventListener('resize', closeColorSwatches);
+  document.addEventListener('scroll', closeColorSwatches, true);
+}
 
 // ── Calendar Palettes ──
 

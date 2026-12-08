@@ -21,7 +21,7 @@ const path = require('path');
 const vm = require('vm');
 
 const DIR = path.join(__dirname, '../tools/email-scan');
-const SRC = ['dedupe.gs', 'deliveries.gs', 'Code.gs'].map(f => fs.readFileSync(path.join(DIR, f), 'utf8')).join('\n');
+const SRC = ['dedupe.gs', 'deliveries.gs', 'dmv.gs', 'Code.gs'].map(f => fs.readFileSync(path.join(DIR, f), 'utf8')).join('\n');
 
 const b64url = s => Buffer.from(s, 'utf8').toString('base64url');
 // What the advanced Gmail service really returns for body.data: Java's signed bytes.
@@ -84,10 +84,13 @@ const geminiReply = x => JSON.stringify({ candidates: [{ content: { parts: [{ te
  * `gemini` is a function (prompt) => { code, body } or a list of item arrays,
  * one per call.
  */
-function load({ props = {}, messages = {}, shipping = {}, listPages, gemini = [], quietMail } = {}) {
+// `dmv` maps id to a Gmail message from the DMV. `firestore` is (writes) => { code, body } and
+// defaults to success; every commit's writes land in `commits`.
+function load({ props = {}, messages = {}, shipping = {}, dmv = {}, firestore, listPages, gemini = [], quietMail } = {}) {
   const store = { ...props };
   const queries = [];
   const prompts = [];
+  const commits = [];
   const cal = fakeCalendar();
   const dcal = fakeCalendar('cal-deliveries', 'Deliveries');
   const triggers = [];
@@ -118,6 +121,7 @@ function load({ props = {}, messages = {}, shipping = {}, listPages, gemini = []
       createCalendar: name => (name === 'Deliveries' ? dcal : cal),
     },
     ScriptApp: {
+      getOAuthToken: () => 'owner-token',
       getProjectTriggers: () => triggers.slice(),
       deleteTrigger: t => { triggers.splice(triggers.indexOf(t), 1); },
       newTrigger: fn => {
@@ -126,7 +130,13 @@ function load({ props = {}, messages = {}, shipping = {}, listPages, gemini = []
         return b;
       },
     },
-    UrlFetchApp: { fetch: (_url, opts) => {
+    UrlFetchApp: { fetch: (url, opts) => {
+      if (/firestore\.googleapis\.com/.test(url)) {
+        const writes = JSON.parse(opts.payload).writes;
+        commits.push({ url, headers: opts.headers, writes });
+        const r = firestore ? firestore(writes) : { code: 200, body: '{}' };
+        return { getResponseCode: () => r.code, getContentText: () => r.body };
+      }
       const prompt = JSON.parse(opts.payload).contents[0].parts[0].text;
       prompts.push(prompt);
       const r = geminiQueue ? { code: 200, body: geminiReply(geminiQueue.shift() || []) } : gemini(prompt);
@@ -138,16 +148,17 @@ function load({ props = {}, messages = {}, shipping = {}, listPages, gemini = []
         if (/^from:parentsquare\.com newer_than:\d+d$/.test(opts.q) && quietMail !== undefined) {
           return { messages: quietMail ? [{ id: 'q' }] : [] };
         }
+        if (/^from:dmv\.ny\.gov /.test(opts.q)) return { messages: Object.keys(dmv).map(id => ({ id })) };
         if (/out for delivery/.test(opts.q)) return { messages: Object.keys(shipping).map(id => ({ id })) };
         if (listPages) return listPages(opts.pageToken);
         return { messages: Object.keys(messages).map(id => ({ id })) };
       },
-      get: (_me, id) => messages[id] || shipping[id],
+      get: (_me, id) => messages[id] || shipping[id] || dmv[id],
     } } },
   };
   vm.createContext(ctx);
   vm.runInContext(SRC, ctx);
-  return { ctx, store, queries, prompts, cal, dcal };
+  return { ctx, store, queries, prompts, commits, cal, dcal };
 }
 
 const READY = { GEMINI_KEY: 'test-key', CALENDAR_ID: 'cal-from-email' };
@@ -666,14 +677,6 @@ test('sanitizeDelivery_: no shipment, no event; numbers only if the email prints
   assert.equal(guessed.trackingNumber, null);
 });
 
-test('trackingUrl_: links a number only when it has the carrier\'s shape', () => {
-  const { ctx } = load();
-  assert.match(ctx.trackingUrl_(null, UPS), /ups\.com\/track\?tracknum=1Z999/);
-  assert.equal(ctx.trackingUrl_(null, '123456789012'), null);           // 12 digits could be anything
-  assert.match(ctx.trackingUrl_('fedex', '123456789012'), /fedex\.com/);
-  assert.equal(ctx.trackingUrl_('ups', '123456789012'), null);
-});
-
 test('decideDelivery_: an email with no shared number joins the one open package from that store', () => {
   const { ctx } = load();
   const today = daysFromNow(0);
@@ -698,8 +701,8 @@ test('scan: shipped, out for delivery and delivered land on one event', () => {
   });
   ctx.run();
   assert.equal(dcal.events.length, 1);
-  assert.equal(dcal.events[0].title, '📦 Zappos arriving (running shoes)');
-  assert.match(dcal.events[0].description, /Tracking: https:\/\/www\.ups\.com\/track\?tracknum=1Z999AA10123456784/);
+  assert.equal(dcal.events[0].title, '📦 Package arriving');
+  assert.doesNotMatch(dcal.events[0].description, /Zappos|shoes|11-2233|1Z999|mail\.google/);   // nothing that names the gift
   assert.equal(ymd(dcal.events[0].start), daysFromNow(2));
 
   shipping.b = shipMail('b', 2, 'UPS: out for delivery today ' + UPS);
@@ -707,8 +710,96 @@ test('scan: shipped, out for delivery and delivered land on one event', () => {
   shipping.c = shipMail('c', 1, 'Your order 11-2233 was delivered');
   ctx.run();
   assert.equal(dcal.events.length, 1);
-  assert.equal(dcal.events[0].title, '📦 Zappos delivered ✓ (running shoes)');   // the carrier's email kept the store's name
-  assert.equal((dcal.events[0].description.match(/^Source: /gm) || []).length, 3);
+  assert.equal(dcal.events[0].title, '📦 Package delivered ✓');
+  assert.equal(dcal.events[0].tags.fhName, 'Zappos');   // the carrier's email kept the store's name
+  assert.equal(dcal.events[0].tags.fhSources.split(' ').length, 3);
+});
+
+test('decideDelivery_: no date goes on today only when there is a tracking number', () => {
+  const { ctx } = load();
+  const today = daysFromNow(0);
+  const tracked = ctx.sanitizeDelivery_(ship({ trackingNumber: UPS, carrier: 'ups' }), 'tracking ' + UPS);
+  assert.equal(ctx.decideDelivery_(tracked, [], [], today).action, 'create');
+  assert.equal(ctx.decideDelivery_(ship({ orderNumber: '9' }), [], [], today).action, 'skip');   // a confirmation
+  assert.equal(ctx.deliveryTitle_({ ...tracked, merchant: 'LEGO', undated: true }), '📦 Package in transit');
+  assert.equal(ctx.deliveryTitle_({ ...tracked, merchant: 'LEGO', status: 'out-for-delivery', undated: true }),
+    '📦 Package out for delivery');
+});
+
+test('shouldRollUndated_: moves until dated, delivered, edited by hand, or too old', () => {
+  const { ctx } = load();
+  const today = daysFromNow(0);
+  const e = { undatedSince: daysFromNow(-2), status: 'shipped', date: daysFromNow(-1), storedSig: 's', currentSig: 's' };
+  assert.equal(ctx.shouldRollUndated_(e, today), true);
+  assert.equal(ctx.shouldRollUndated_({ ...e, undatedSince: '' }, today), false);            // an email dated it
+  assert.equal(ctx.shouldRollUndated_({ ...e, status: 'delivered' }, today), false);
+  assert.equal(ctx.shouldRollUndated_({ ...e, currentSig: 'moved by hand' }, today), false);
+  assert.equal(ctx.shouldRollUndated_({ ...e, date: today }, today), false);                  // already today
+  assert.equal(ctx.shouldRollUndated_({ ...e, undatedSince: daysFromNow(-11) }, today), false);
+});
+
+test('scan: an undated tracked package shows today, moves each day, and takes the date a later email gives', () => {
+  const shipping = { a: shipMail('a', 1, 'Your LEGO order T5 is on its way. Tracking ' + UPS) };
+  const { ctx, dcal, store } = load({
+    props: READY_D, shipping, quietMail: true,
+    gemini: [
+      ship({ merchant: 'LEGO', orderNumber: 'T5', trackingNumber: UPS, carrier: 'ups' }),
+      ship({ merchant: 'LEGO', status: 'out-for-delivery', trackingNumber: UPS, carrier: 'ups', arrivalDate: daysFromNow(0) }),
+    ],
+  });
+  ctx.run();
+  assert.equal(dcal.events.length, 1);
+  const ev = dcal.events[0];
+  assert.equal(ev.title, '📦 Package in transit');
+  assert.equal(ymd(ev.start), daysFromNow(0));
+  assert.ok(ev.tags.fhKeys.includes(UPS));
+
+  // As if it were added two days ago and last moved yesterday: the next run brings it to today.
+  const y = new Date(); y.setHours(0, 0, 0, 0); y.setDate(y.getDate() - 1);
+  ev.setAllDayDates(y, new Date(y.getFullYear(), y.getMonth(), y.getDate() + 1));
+  ev.setTag('fhDate', daysFromNow(-1));
+  ev.setTag('fhUndated', daysFromNow(-2));
+  ev.setTag('fhSig', ctx.eventSig_(ev));
+  ctx.run();
+  assert.equal(ymd(ev.start), daysFromNow(0));
+  assert.match(store.lastResult, /delivery rolled 1/);
+
+  shipping.b = shipMail('b', 0, 'UPS: out for delivery today ' + UPS);
+  ctx.run();
+  assert.equal(dcal.events.length, 1);
+  assert.equal(ev.title, '📦 Package out for delivery');
+  assert.equal(ev.tags.fhUndated, '');
+});
+
+test('scrubDeliveries: old titles go generic, links move to a tag, hand-edited ones stay', () => {
+  const { ctx, dcal } = load({ props: READY_D });
+  const day = new Date(); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() + 2);
+  const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+  const old = title => {
+    const ev = dcal.createAllDayEvent(title, day, next,
+      { description: 'Added by the Family Hub email scan.\nOrder: 9\nSource: https://mail.google.com/x' });
+    ev.setTag('fhDelivery', '1');
+    ev.setTag('fhStatus', 'shipped');
+    ev.setTag('fhSig', ctx.eventSig_(ev));
+    return ev;
+  };
+  const garbled = old('\u2605\u00fc\u00ec\u00b6 adidas arriving');   // the Mac Roman mojibake from 2026-12-07
+  const edited = old('📦 LEGO arriving');
+  edited.setTitle('LEGO for Sam');
+  ctx.scrubDeliveries();
+  assert.equal(garbled.title, '📦 Package arriving');
+  assert.doesNotMatch(garbled.description, /Order|mail\.google/);
+  assert.equal(garbled.tags.fhSources, 'https://mail.google.com/x');
+  assert.equal(garbled.tags.fhSig, ctx.eventSig_(garbled));
+  assert.equal(edited.title, 'LEGO for Sam');
+});
+
+test('the .gs files are plain ASCII, so a paste into Apps Script cannot garble them', () => {
+  for (const f of fs.readdirSync(DIR).filter(f => f.endsWith('.gs'))) {
+    const bad = fs.readFileSync(path.join(DIR, f), 'utf8').split('\n')
+      .map((l, i) => /[^\x00-\x7F]/.test(l) ? f + ':' + (i + 1) : null).filter(Boolean);
+    assert.deepEqual(bad, [], 'non-ASCII (use a \\u escape): ' + bad.join(', '));
+  }
 });
 
 test('scan: a delivery you delete is not added back by the next email about it', () => {
@@ -753,6 +844,185 @@ test('setup(): makes the Deliveries calendar and adds "delivery" to a list saved
   store.ADD_KINDS = 'no-school';            // turned off afterwards: setup leaves it off
   ctx.setup();
   assert.equal(store.ADD_KINDS, 'no-school');
+});
+
+// ── dmv.gs: NY DMV notices to dated to-dos ──
+// Invented plates and cars, in DMV's two real templates (notifications@ until
+// 2025, eservices@ since), with each template's spacing.
+
+const usDate = ymdStr => { const [y, m, d] = ymdStr.split('-'); return Number(m) + '/' + Number(d) + '/' + y; };
+const DMV = {
+  regNew: (plate, due, state = 'available for renewal') => [
+    '**Do not reply to this email. You will not receive a response.**', '', 'Reminder For Registration Renewal', '',
+    'Hello :', '', 'Your New York State registration shown below is ' + (state === 'expired' ? 'now expired' : 'available for renewal') + '.', '',
+    'Expires: ' + usDate(due), '', 'Plate: ' + plate, '', 'Class: PAS', '', 'Make: TOYOT', '', 'Year: 2019', '',
+    'Renew your registration [ https://transact3.dmv.ny.gov/registrationrenew/ ] now.',
+  ].join('\n'),
+  regOld: (plate, due) => [
+    'NYS DMV electronic notification reminder', '', 'Dear Someone:', '',
+    'Your New York State registration shown below is now available for renewal.', '',
+    'Expires: ' + usDate(due).replace(/^(\d)\//, '0$1/'), 'Plate: ' + plate, 'Class: PAS', 'Make: TOYOT', 'Year: 2019',
+  ].join('\n'),
+  inspDue: (plate, due) => [
+    'Reminder For Inspection', '', 'Hello :', '',
+    'The required annual New York State inspection is due by ' + usDate(due) + ' for the registration listed below.', '',
+    'Plate: ' + plate, '', 'Class: PAS', '', 'Make: HONDA', '', 'Year: 2021',
+  ].join('\n'),
+  inspExpired: (plate, due) => [
+    'Reminder For Inspection', '',
+    'The required annual New York State inspection for the registration listed below expired on ' + usDate(due) + '.', '',
+    'Plate: ' + plate, '', 'Make: HONDA', '', 'Year: 2021',
+  ].join('\n'),
+  renewed: plate => [
+    'YOU CANNOT CANCEL THIS TRANSACTION.', '', 'INFORMATION ABOUT YOUR TRANSACTION:', '',
+    'REGISTRATION RENEWAL PROCESSED', '', 'Transaction: NYS DMV – Registration Renewal', '',
+    'Plate: ' + plate + ' Class: PAS', '', 'Transaction Processing Date: 11/24/2026',
+  ].join('\n'),
+};
+const dmvMsg = (id, subject, sentMs, text) => gmailMessage({ id, subject, sentMs, text });
+const DMV_READY = { FIREBASE_PROJECT_ID: 'hub-test', TODO_ASSIGNEE: 'Alex' };
+
+test('parseDmv_ reads both templates and every notice kind', () => {
+  const { ctx } = load();
+  const due = '2026-10-05';
+  const reg = { kind: 'registration', plate: 'ABC1234', due, make: 'TOYOT', year: '2019' };
+  assert.deepEqual({ ...ctx.parseDmv_('Reminder — Registration Renewal Available', DMV.regNew('ABC1234', due)) }, reg);
+  assert.deepEqual({ ...ctx.parseDmv_('Notification — Registration Expired', DMV.regNew('ABC1234', due, 'expired')) }, reg);
+  assert.deepEqual({ ...ctx.parseDmv_('1st Registration Reminder for ABC1234', DMV.regOld('ABC1234', due)) }, reg);
+  const insp = { kind: 'inspection', plate: 'XYZ9876', due: '2026-11-30', make: 'HONDA', year: '2021' };
+  assert.deepEqual({ ...ctx.parseDmv_('Reminder — Vehicle Inspection', DMV.inspDue('XYZ9876', '2026-11-30')) }, insp);
+  assert.deepEqual({ ...ctx.parseDmv_('Notification — Inspection Expired', DMV.inspExpired('XYZ9876', '2026-11-30')) }, insp);
+  assert.deepEqual({ ...ctx.parseDmv_('Confirmation - DMV Transaction Completed', DMV.renewed('ABC1234')) }, { kind: 'renewed', plate: 'ABC1234' });
+});
+
+test('parseDmv_ ignores other DMV mail and flags a reminder it cannot read', () => {
+  const { ctx } = load();
+  assert.equal(ctx.parseDmv_('Automatic reply: Peeling Plate Replacement', 'We got your message.'), null);
+  assert.equal(ctx.parseDmv_('NYSDMV Transaction Status', 'Your transaction is pending.'), null);
+  assert.equal(ctx.parseDmv_('Reminder — Something New', 'A template DMV has never sent.').kind, 'unrecognized');
+});
+
+test('dmvTitle_ names the car and plate', () => {
+  const { ctx } = load();
+  assert.equal(ctx.dmvTitle_({ kind: 'registration', plate: 'ABC1234', make: 'TOYOT', year: '2019' }), 'Renew registration: 2019 TOYOT (ABC1234)');
+  assert.equal(ctx.dmvTitle_({ kind: 'inspection', plate: 'XYZ9876' }), 'Get inspected: XYZ9876');
+});
+
+test('scan: three reminders and an expired notice for one deadline make one to-do', () => {
+  const due = daysFromNow(30);
+  const dmv = {
+    a: dmvMsg('a', '1st Registration Reminder for ABC1234', 1000, DMV.regOld('ABC1234', due)),
+    b: dmvMsg('b', 'Reminder — Registration Renewal Available', 2000, DMV.regNew('ABC1234', due)),
+    c: dmvMsg('c', 'Notification — Registration Expired', 3000, DMV.regNew('ABC1234', due, 'expired')),
+  };
+  const { ctx, commits, store } = load({ props: DMV_READY, dmv });
+  ctx.scanDmv_(60, new Date());
+  assert.equal(commits.length, 1);
+  const w = commits[0].writes[0];
+  assert.equal(w.update.name, 'projects/hub-test/databases/(default)/documents/todo/dmv-registration-ABC1234-' + due);
+  assert.deepEqual(JSON.parse(JSON.stringify(w.update.fields)), {
+    text: { stringValue: 'Renew registration: 2019 TOYOT (ABC1234)' },
+    done: { booleanValue: false },
+    by: { stringValue: 'Email scan' },
+    dueDate: { stringValue: due },
+    source: { stringValue: 'email-scan' },
+    assignedTo: { stringValue: 'Alex' },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(w.currentDocument)), { exists: false });
+  assert.equal(w.updateTransforms[0].fieldPath, 'createdAt'); // the Hub's list query orders by it
+  assert.equal(commits[0].headers['x-goog-user-project'], 'hub-test');
+  assert.equal(commits[0].headers.Authorization, 'Bearer owner-token');
+  assert.deepEqual(Object.keys(JSON.parse(store.seenIds)).sort(), ['a', 'b', 'c']);
+});
+
+test('scan: a to-do you delete is not added back by the next reminder', () => {
+  const due = daysFromNow(20);
+  const first = { a: dmvMsg('a', 'Reminder — Vehicle Inspection', 1000, DMV.inspDue('XYZ9876', due)) };
+  const { ctx, commits, store } = load({ props: DMV_READY, dmv: first });
+  ctx.scanDmv_(3, new Date());
+  assert.equal(commits.length, 1);
+  // Same store, a later reminder; the to-do was deleted in the Hub in between.
+  const later = load({ props: { ...store }, dmv: { b: dmvMsg('b', 'Notification — Inspection Expired', 2000, DMV.inspExpired('XYZ9876', due)) } });
+  later.ctx.scanDmv_(3, new Date());
+  assert.equal(later.commits.length, 0);
+  assert.match(later.store.lastDmv, /repeat 1/);
+});
+
+test('scan: a renewal receipt checks off the registration to-do, never recreating a deleted one', () => {
+  const due = daysFromNow(10);
+  const { ctx, store } = load({ props: DMV_READY, dmv: { a: dmvMsg('a', 'Reminder', 1000, DMV.regNew('ABC1234', due)) } });
+  ctx.scanDmv_(3, new Date());
+  const next = load({
+    props: { ...store },
+    dmv: { r: dmvMsg('r', 'Confirmation - DMV Transaction Completed', 2000, DMV.renewed('ABC1234')) },
+    firestore: () => ({ code: 404, body: JSON.stringify({ error: { status: 'NOT_FOUND', message: 'No document to update' } }) }),
+  });
+  next.ctx.scanDmv_(3, new Date()); // deleted in the Hub: NOT_FOUND is fine, not an error
+  const w = next.commits[0].writes[0];
+  assert.match(w.update.name, new RegExp('todo/dmv-registration-ABC1234-' + due + '$'));
+  assert.deepEqual(JSON.parse(JSON.stringify(w)).updateMask, { fieldPaths: ['done'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(w)).currentDocument, { exists: true });
+  assert.match(next.store.lastDmv, /checked off 1/);
+});
+
+test('scan: a backfill over a renewal adds nothing for that registration', () => {
+  const due = daysFromNow(-50);
+  const dmv = {
+    a: dmvMsg('a', 'Notification — Registration Expired', 1000, DMV.regNew('ABC1234', due, 'expired')),
+    r: dmvMsg('r', 'Confirmation - DMV Transaction Completed', 2000, DMV.renewed('ABC1234')),
+    i: dmvMsg('i', 'Reminder — Vehicle Inspection', 1500, DMV.inspDue('XYZ9876', daysFromNow(6))),
+  };
+  const { ctx, commits, store } = load({ props: DMV_READY, dmv });
+  ctx.scanDmv_(60, new Date());
+  assert.deepEqual(commits.map(c => c.writes[0].update.name.split('/').pop()), ['dmv-inspection-XYZ9876-' + daysFromNow(6)]);
+  assert.match(store.lastDmv, /already renewed 1/);
+});
+
+test('scan: a to-do already in Firestore is remembered, not an error', () => {
+  const { ctx, store } = load({
+    props: DMV_READY,
+    dmv: { a: dmvMsg('a', 'Reminder', 1000, DMV.regNew('ABC1234', daysFromNow(5))) },
+    firestore: () => ({ code: 409, body: JSON.stringify({ error: { status: 'ALREADY_EXISTS', message: 'Document already exists' } }) }),
+  });
+  ctx.scanDmv_(3, new Date());
+  assert.equal(JSON.parse(store.madeDmv).length, 1);
+});
+
+test('scan: a Firestore failure throws, leaves the mail unseen, and the school scan still runs', () => {
+  const { ctx, store, queries } = load({
+    props: { ...READY, ...DMV_READY },
+    quietMail: true,
+    dmv: { a: dmvMsg('a', 'Reminder', 1000, DMV.regNew('ABC1234', daysFromNow(5))) },
+    firestore: () => ({ code: 403, body: JSON.stringify({ error: { status: 'PERMISSION_DENIED', message: 'Missing permission' } }) }),
+  });
+  assert.throws(() => ctx.run(), /DMV to-dos: .*403 Missing permission/);
+  assert.ok(queries.some(q => /parentsquare/.test(q)), 'school scan ran');
+  assert.ok(!store.seenIds || !JSON.parse(store.seenIds).a);
+  assert.equal(store.madeDmv, '[]');
+});
+
+test('backfillDmv() looks back 60 days at DMV mail only, without Gemini', () => {
+  const { ctx, commits, queries, prompts } = load({
+    props: { ...READY, ...DMV_READY },
+    dmv: { a: dmvMsg('a', 'Reminder — Vehicle Inspection', 1000, DMV.inspDue('XYZ9876', daysFromNow(6))) },
+  });
+  ctx.backfillDmv();
+  assert.equal(commits.length, 1);
+  assert.deepEqual(queries, ['from:dmv.ny.gov newer_than:60d']);
+  assert.equal(prompts.length, 0);
+});
+
+test('scan: a clean run removes lastError instead of leaving it blank', () => {
+  const { ctx, store } = load({ props: { ...READY, lastError: 'old failure' }, quietMail: true });
+  ctx.run();
+  assert.ok(!('lastError' in store));
+});
+
+test('scan: DMV to-dos are off without FIREBASE_PROJECT_ID', () => {
+  const { ctx, commits, queries } = load({ dmv: { a: dmvMsg('a', 'Reminder', 1000, DMV.regNew('ABC1234', daysFromNow(5))) } });
+  assert.equal(ctx.scanDmv_(3, new Date()), null);
+  assert.equal(commits.length, 0);
+  assert.equal(queries.length, 0);
 });
 
 // ── The model pin ──

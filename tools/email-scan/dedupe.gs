@@ -47,7 +47,7 @@ const ORDINAL_WORDS = {
 const STOP_WORDS = ['a', 'an', 'the', 'and', 'or', 'of', 'for', 'at', 'in', 'on', 'to',
   'with', 'our', 'your', 'is', 'are', 'will', 'be', 'day', 'event'];
 
-// ── Gemini request and response ──
+// -- Gemini request and response --
 
 const ITEM_SCHEMA = {
   type: 'OBJECT',
@@ -150,7 +150,7 @@ function sanitizeItems_(parsed) {
     .filter(i => i.kind !== 'event' || i.title);
 }
 
-// ── Dedupe ──
+// -- Dedupe --
 
 /** Lowercased content words, with "third"/"3rd"/"3" all reading as "3". */
 function titleTokens_(title) {
@@ -242,7 +242,7 @@ function ymd_(s) {
   return [p[0], p[1] - 1, p[2]];
 }
 
-// ── Event shape and text ──
+// -- Event shape and text --
 
 /** Start and end as local Dates. All-day ends are exclusive, as Calendar expects. */
 function eventTimes_(item) {
