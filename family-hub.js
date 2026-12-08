@@ -307,6 +307,9 @@ const THEME_CAPTIONS = {
     shopCard:    'Meanwhile, at the fridge…',
     dadjokeCard: 'Dad says…',
     budgetCard:  'The treasury',
+    // The calendar has no h2 to swap: #calCaption shows one per view
+    calendar: { week: 'Meanwhile, this week…', month: 'Meanwhile, this month…',
+                day: 'Meanwhile, today…', agenda: 'Coming up…' },
   },
 };
 const _savedTheme   = localStorage.getItem('fh_theme');
@@ -1842,6 +1845,7 @@ function switchCalView(view) {
   });
   const sel = document.getElementById('calViewSelect');   // mobile's one-row header
   if (sel) sel.value = view;
+  applyThemeCaptions();   // the calendar caption follows the view
   syncBesidePlacement();   // Day/Agenda have the beside column, Month/Week don't
   renderCurrentView();
   if (googleToken) loadAllCalendars();
@@ -13260,7 +13264,13 @@ function setTheme(theme) {
 // h2's last text node (an icon <svg> comes first).
 function applyThemeCaptions() {
   const captions = THEME_CAPTIONS[appTheme] || {};
+  const cal = document.getElementById('calCaption');
+  if (cal) {
+    cal.textContent = captions.calendar?.[calView] || '';
+    cal.hidden = !cal.textContent;
+  }
   const ids = new Set(Object.values(THEME_CAPTIONS).flatMap(Object.keys));
+  ids.delete('calendar');
   ids.forEach(id => {
     const h2 = document.querySelector(`#${id} .card-header h2`);
     const node = h2 && [...h2.childNodes].reverse().find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());

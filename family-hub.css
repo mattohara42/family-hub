@@ -5438,6 +5438,12 @@ body.theme-comic .card-header h2.narrator-caption {
   flex: 0 1 auto; margin-right: auto;
 }
 body.theme-comic .card-header h2.narrator-caption .ic { display: none; }
+body.theme-comic .cal-caption {
+  font-family: var(--font-display); text-transform: uppercase; letter-spacing: .02em;
+  font-size: var(--text-base); background: var(--caption-bg); color: var(--caption-ink);
+  border: 2px solid var(--caption-ink); padding: 2px 8px;
+  width: fit-content; margin: 0 0 8px;
+}
 /* POW! (comicPow) */
 .comic-pow {
   position: fixed; z-index: 9999; pointer-events: none;
