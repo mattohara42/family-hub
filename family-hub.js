@@ -13742,6 +13742,15 @@ let panelArtWx = null;    // current weather condition, from renderWeather
 const WX_ART_KEY = { Clear: 'clear', Clouds: 'clouds', Rain: 'rain', Drizzle: 'rain', Snow: 'snow',
   Thunderstorm: 'storm', Fog: 'fog', Mist: 'fog', Haze: 'fog' };
 const WX_ART_FALLBACK = { storm: 'rain', fog: 'clouds' };
+// Card id -> [manifest picture, treatment]. Text-heavy panels (the calendar)
+// get none. The "more" cards share one band, shown on whichever is chosen.
+const PANEL_ART_CARDS = {
+  weatherCard: ['spot-weather', 'spot'], todoCard: ['spot-todo', 'spot'],
+  shopCard: ['spot-shopping', 'spot'], budgetCard: ['spot-budget', 'spot'],
+  quoteCard: ['faded-quote', 'faded'], dadjokeCard: ['faded-joke', 'faded'], wotdCard: ['faded-wotd', 'faded'],
+  assistantCard: ['band-more', 'band'], haCard: ['band-more', 'band'],
+  choreCard: ['band-more', 'band'], countdownCard: ['band-more', 'band'],
+};
 
 async function loadPanelArt() {
   try {
@@ -13775,6 +13784,16 @@ function applyPanelArt() {
   const url = wxUrl || pick('hero');
   layout.style.setProperty('--panel-art-hero', url ? `url("${url}")` : 'none');
   document.getElementById('heroCard')?.classList.toggle('has-art', !!url);
+  // The other panels: a small spot drawing in a corner, a picture band along
+  // the bottom, or a faded picture behind a line or two of big type, chosen
+  // by how much text each carries (PANEL_ART_CARDS)
+  for (const [id, [key, kind]] of Object.entries(PANEL_ART_CARDS)) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const art = pick(key);
+    el.style.setProperty('--panel-art', art ? `url("${art}")` : 'none');
+    el.classList.toggle('art-' + kind, !!art);
+  }
 }
 
 // ── More panel (Panels only) ──

@@ -5790,6 +5790,27 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
      clock moves to the top, over the sky. */
   html[data-layout="panels"] #heroCard { background-image: var(--panel-art-hero, none); background-size: cover; background-position: center bottom; }
   html[data-layout="panels"] #heroCard.has-art { justify-content: flex-start; }
+  /* The other panels' art (applyPanelArt, PANEL_ART_CARDS), on ::before
+     because ::after is the grain. Spot: a small drawing in the bottom-right
+     corner, under the text (#weatherCard keeps its condition tint under it). */
+  html[data-layout="panels"] :is(#weatherCard, .card).art-spot::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    border-radius: inherit; opacity: var(--panel-spot-opacity, 1);
+    background: var(--panel-art) no-repeat right 10px bottom 10px / auto min(42%, 150px), var(--wx-tint, transparent);
+  }
+  /* Band: the last row of the "more" card, below its scrolling body, so text never sits on it */
+  html[data-layout="panels"] .card.panel-more.art-band::before {
+    content: ""; order: 99; flex: 0 0 28%; pointer-events: none;
+    border-radius: 0 0 var(--radius) var(--radius);
+    background: var(--panel-art) center bottom / cover no-repeat;
+    border-top: var(--card-border-width) solid var(--card-border);
+  }
+  /* Faded: the whole picture under a strong wash, for a line or two of big type */
+  html[data-layout="panels"] .card.carousel-on.art-faded::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    border-radius: inherit; opacity: var(--panel-faded-opacity, .2);
+    background: var(--panel-art) center bottom / cover no-repeat;
+  }
   html[data-layout="panels"] #dadjokeCard  { background: var(--panel-fill-joke, var(--card-bg)); }
   html[data-layout="panels"] #wotdCard     { background: var(--panel-fill-wotd, var(--card-bg)); }
   html[data-layout="panels"] .cal-card     { grid-area: var(--place-calendar, side); background: var(--panel-fill-cal,  var(--cal-card-bg)); }

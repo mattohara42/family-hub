@@ -27,6 +27,38 @@
     "weather-snow": {
       "day": "art/comic/weather-snow-day.webp",
       "night": "art/comic/weather-snow-night.webp"
+    },
+    "spot-weather": {
+      "day": "art/comic/spot-weather-day.webp",
+      "night": "art/comic/spot-weather-night.webp"
+    },
+    "spot-todo": {
+      "day": "art/comic/spot-todo.webp",
+      "night": "art/comic/spot-todo.webp"
+    },
+    "spot-shopping": {
+      "day": "art/comic/spot-shopping.webp",
+      "night": "art/comic/spot-shopping.webp"
+    },
+    "spot-budget": {
+      "day": "art/comic/spot-budget.webp",
+      "night": "art/comic/spot-budget.webp"
+    },
+    "band-more": {
+      "day": "art/comic/band-more-day.webp",
+      "night": "art/comic/band-more-night.webp"
+    },
+    "faded-quote": {
+      "day": "art/comic/weather-clouds-day.webp",
+      "night": "art/comic/weather-clouds-night.webp"
+    },
+    "faded-joke": {
+      "day": "art/comic/weather-clear-day.webp",
+      "night": "art/comic/weather-clear-night.webp"
+    },
+    "faded-wotd": {
+      "day": "art/comic/weather-fog-day.webp",
+      "night": "art/comic/weather-fog-night.webp"
     }
   }
 }
