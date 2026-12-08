@@ -28,10 +28,6 @@
       "day": "art/comic/weather-snow-day.webp",
       "night": "art/comic/weather-snow-night.webp"
     },
-    "spot-weather": {
-      "day": "art/comic/spot-weather-day.webp",
-      "night": "art/comic/spot-weather-night.webp"
-    },
     "spot-todo": {
       "day": "art/comic/spot-todo.webp",
       "night": "art/comic/spot-todo.webp"
@@ -59,6 +55,10 @@
     "faded-wotd": {
       "day": "art/comic/weather-fog-day.webp",
       "night": "art/comic/weather-fog-night.webp"
+    },
+    "spot-meals": {
+      "day": "art/comic/spot-meals.webp",
+      "night": "art/comic/spot-meals.webp"
     }
   }
 }

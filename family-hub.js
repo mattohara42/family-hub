@@ -13742,10 +13742,10 @@ let panelArtWx = null;    // current weather condition, from renderWeather
 const WX_ART_KEY = { Clear: 'clear', Clouds: 'clouds', Rain: 'rain', Drizzle: 'rain', Snow: 'snow',
   Thunderstorm: 'storm', Fog: 'fog', Mist: 'fog', Haze: 'fog' };
 const WX_ART_FALLBACK = { storm: 'rain', fog: 'clouds' };
-// Card id -> [manifest picture, treatment]. Text-heavy panels (the calendar)
-// get none. The "more" cards share one band, shown on whichever is chosen.
+// Card id -> [manifest picture, treatment]. Text-heavy panels (the calendar,
+// weather) get none. The "more" cards share one band, shown on whichever is chosen.
 const PANEL_ART_CARDS = {
-  weatherCard: ['spot-weather', 'spot'], todoCard: ['spot-todo', 'spot'],
+  todoCard: ['spot-todo', 'spot'],
   shopCard: ['spot-shopping', 'spot'], budgetCard: ['spot-budget', 'spot'],
   quoteCard: ['faded-quote', 'faded'], dadjokeCard: ['faded-joke', 'faded'], wotdCard: ['faded-wotd', 'faded'],
   assistantCard: ['band-more', 'band'], haCard: ['band-more', 'band'],
@@ -13794,6 +13794,9 @@ function applyPanelArt() {
     el.style.setProperty('--panel-art', art ? `url("${art}")` : 'none');
     el.classList.toggle('art-' + kind, !!art);
   }
+  // Meals has no card yet: its panel is .layout::before
+  const meals = pick('spot-meals');
+  layout.style.setProperty('--panel-art-meals', meals ? `url("${meals}")` : 'none');
 }
 
 // ── More panel (Panels only) ──
