@@ -5788,12 +5788,12 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] .cal-card     { grid-area: var(--place-calendar, side); background: var(--panel-fill-cal,  var(--cal-card-bg)); }
   html[data-layout="panels"] #todoCard     { grid-area: var(--place-todo, b1);       background: var(--panel-fill-todo, var(--card-bg)); }
   html[data-layout="panels"] #shopCard     { grid-area: var(--place-shopping, b2);   background: var(--panel-fill-shop, var(--card-bg)); }
-  html[data-layout="panels"] #budgetCard   { grid-area: var(--place-budget, b4);     background: var(--panel-fill-bdgt, var(--card-bg)); }
+  html[data-layout="panels"] #budgetCard   { grid-area: var(--place-budget, mid);     background: var(--panel-fill-bdgt, var(--card-bg)); }
   html[data-layout="panels"] #panelTabs    { grid-area: tabs; display: flex; align-items: center; gap: 4px; }
   /* Small cards: one at a time (.carousel-on, renderPanelCarousel), dots on top */
-  html[data-layout="panels"] .card.carousel-on { grid-area: var(--place-small, mid); }
+  html[data-layout="panels"] .card.carousel-on { grid-area: var(--place-small, b4); }
   html[data-layout="panels"] #panelCarouselDots {
-    grid-area: var(--place-small, mid); align-self: end; justify-self: center;
+    grid-area: var(--place-small, b4); align-self: end; justify-self: center;
     display: flex; gap: 8px; padding: 0 0 10px; z-index: 2;
   }
   .panel-dot {

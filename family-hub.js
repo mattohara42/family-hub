@@ -882,6 +882,7 @@ function renderBudgetCard() {
     // Still sync the privacy buttons: deleting the last bill must hide the
     // mobile header's eye, which only shows while there are bills to hide.
     applyBudgetPrivacy();
+    applyPanelSlots();
     return;
   }
   if (widgetVisibility.budget) card.style.display = '';
@@ -987,6 +988,7 @@ function renderBudgetCard() {
   body.appendChild(manageList);
 
   applyBudgetPrivacy();
+  applyPanelSlots();
 }
 
 // Applied after every renderBudgetCard() so it always has the last word on
@@ -13595,8 +13597,8 @@ const PANEL_CONTENTS = [
   { id: 'meals',    label: 'Meals' },
   { id: 'budget',   label: 'Budget' },
 ];
-const PANEL_SLOT_DEFAULTS = { big: 'hero', tall: 'more', top: 'weather', mid: 'small', side: 'calendar',
-  b1: 'todo', b2: 'shopping', b3: 'meals', b4: 'budget' };
+const PANEL_SLOT_DEFAULTS = { big: 'hero', tall: 'more', top: 'weather', mid: 'budget', side: 'calendar',
+  b1: 'todo', b2: 'shopping', b3: 'meals', b4: 'small' };
 // A saved map must place every content exactly once, or it's ignored.
 function loadPanelSlots() {
   const saved = lsGet('fh_panelSlots', null);
@@ -13610,6 +13612,11 @@ function applyPanelSlots() {
   const layout = document.querySelector('.layout');
   if (!layout) return;
   PANEL_SLOTS.forEach(sl => layout.style.setProperty(`--place-${panelSlots[sl.id]}`, sl.id));
+  // Budget hides itself with no bills (or its widget off). In the center slot
+  // that would leave a hole, so whatever sits in the slot above stretches down.
+  const budget = document.getElementById('budgetCard');
+  if (panelSlots.mid === 'budget' && budget?.style.display === 'none')
+    layout.style.setProperty(`--place-${panelSlots.top}`, 'top-start / top-start / mid-end / top-end');
 }
 
 function setPanelSlot(slot, content) {
