@@ -296,7 +296,19 @@ const THEMES = [
   { id: 'tactile', icon: 'hand',     label: 'Tactile' },
   { id: 'glass',   icon: 'gem',      label: 'Glass' },
   { id: 'paper',   icon: 'notebook', label: 'Paper' },
+  { id: 'comic',   icon: 'zap',      label: 'Comic' },
 ];
+// Narrator captions: a theme may retitle cards (card id -> caption).
+// applyThemeCaptions() swaps the h2's text and puts the plain title back
+// for every other theme.
+const THEME_CAPTIONS = {
+  comic: {
+    todoCard:    'Our heroes must…',
+    shopCard:    'Meanwhile, at the fridge…',
+    dadjokeCard: 'Dad says…',
+    budgetCard:  'The treasury',
+  },
+};
 const _savedTheme   = localStorage.getItem('fh_theme');
 let appTheme        = THEMES.some(t => t.id === _savedTheme) ? _savedTheme : 'tactile';
 // Layout = the arrangement axis, orthogonal to Theme and Colors
@@ -7026,6 +7038,7 @@ function makeTodoItem(item, onToggle, onDelete) {
     if (!item.done && eggCategories.ui && /^destroy the ring\.?$/i.test(item.text.trim())) {
       triggerDestroyTheRing(li);
     }
+    if (!item.done) comicPow(check);
     onToggle();
   };
 
@@ -13229,12 +13242,51 @@ function applyTheme(theme) {
   THEMES.forEach(t => {
     if (t.id !== 'tactile') document.body.classList.toggle('theme-' + t.id, t.id === theme);
   });
+  applyThemeCaptions();
 }
 
 function setTheme(theme) {
   applyTheme(theme);
   localStorage.setItem('fh_theme', appTheme);
   highlightThemeButtons();
+  // Comic is drawn for the panel grid, but Standard is a supported pairing:
+  // suggest Panels, don't switch.
+  if (theme === 'comic' && appLayout !== 'panels' && PANELS_MQ.matches) {
+    showToast('Comic looks best with the Panels layout', 4000);
+  }
+}
+
+// Swap each card title the theme captions; restore the rest. The title is the
+// h2's last text node (an icon <svg> comes first).
+function applyThemeCaptions() {
+  const captions = THEME_CAPTIONS[appTheme] || {};
+  const ids = new Set(Object.values(THEME_CAPTIONS).flatMap(Object.keys));
+  ids.forEach(id => {
+    const h2 = document.querySelector(`#${id} .card-header h2`);
+    const node = h2 && [...h2.childNodes].reverse().find(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim());
+    if (!node) return;
+    if (h2.dataset.plainTitle === undefined) h2.dataset.plainTitle = node.textContent;
+    node.textContent = captions[id] || h2.dataset.plainTitle;
+    h2.classList.toggle('narrator-caption', !!captions[id]);
+  });
+}
+
+// ── POW! (Comic only) ──
+// A short burst over a to-do's checkbox as it's checked off. Skipped under
+// prefers-reduced-motion; the element removes itself when the animation ends.
+function comicPow(anchor) {
+  if (appTheme !== 'comic' || !anchor) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = anchor.getBoundingClientRect();
+  const pow = document.createElement('div');
+  pow.className = 'comic-pow';
+  pow.setAttribute('aria-hidden', 'true');
+  pow.textContent = 'POW!';
+  pow.style.left = `${r.left + r.width / 2}px`;
+  pow.style.top  = `${r.top + r.height / 2}px`;
+  pow.addEventListener('animationend', () => pow.remove(), { once: true });
+  setTimeout(() => pow.remove(), 1500);   // in case the animation never runs
+  document.body.appendChild(pow);
 }
 
 // Settings → Look & Feel → Theme buttons, built from THEMES.

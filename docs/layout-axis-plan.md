@@ -26,7 +26,7 @@ Each panel can show a background picture. Art comes from `art/manifest.json`, ke
 
 ## Comic theme
 
-Tokens in hub-theme.css under `[data-theme="comic"]`:
+Tokens in hub-theme.css under `body.theme-comic` (the existing theme mechanism; the plan first said `[data-theme="comic"]`):
 
 - **Palette:** cream page `#F1E8D4`, ink `#161616`, pastel panel fills (sky `#BFE0F2`, mint `#CFE6C7`, peach `#F6D2B3`, butter `#F7E3A3`, lilac `#D9CCEA`, rose `#F2C4C0`, teal `#C9E4E0`), action red `#C23A27`. Like Paper, Comic brings its own palette in every Colors setting except Accessible. Its Dark setting is the night scene.
 - **Type:** Archivo Black for big figures and caption headings, Patrick Hand for labels and list items. Both are OFL, self-hosted Latin subsets like the existing fonts.
