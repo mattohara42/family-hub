@@ -5767,8 +5767,7 @@ function renderWeatherData(data) {
     };
     cardEl.style.setProperty('--wx-tint', tints[data.icon] || 'transparent');
   }
-  panelArtWx = data.icon;
-  applyPanelArt();
+  setPanelArtWeather(data.icon);
   document.getElementById('wHigh').textContent  = data.hi + '°';
   document.getElementById('wLow').textContent   = data.lo + '°';
   document.getElementById('wRain').textContent  = data.rain + '%';
@@ -13751,6 +13750,11 @@ async function loadPanelArt() {
     panelArt = {};
     logError('panelArt', err);
   }
+  applyPanelArt();
+}
+
+function setPanelArtWeather(condition) {
+  panelArtWx = condition;
   applyPanelArt();
 }
 

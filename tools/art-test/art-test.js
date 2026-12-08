@@ -26,10 +26,31 @@ localStorage.setItem('fh_appLayout', 'panels');
 localStorage.setItem('fh_theme', 'comic');
 frame.src = '/family-hub.html';
 
+// ?review: no timing run; buttons switch day/night and the weather condition
+// so every picture can be looked at with the real weather text on top.
+const REVIEW = new URLSearchParams(location.search).has('review');
+
 frame.addEventListener('load', () => {
+  if (REVIEW) return showReview();
   out.textContent = 'Hub loaded. Settling for 15 seconds…';
   setTimeout(() => runMode(0), WARMUP_MS);
 });
+
+function showReview() {
+  const win = frame.contentWindow;
+  const conds = ['Clear', 'Clouds', 'Rain', 'Snow', 'Thunderstorm', 'Fog'];
+  const btn = (label, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label; b.onclick = fn;
+    return b;
+  };
+  out.innerHTML = '<div><b>Art review.</b> No weather? Type your town in the weather panel first.</div>';
+  const row1 = document.createElement('div'), row2 = document.createElement('div');
+  row1.append(btn('Day', () => win.applyAppMode('light')), ' ', btn('Night', () => win.applyAppMode('dark')));
+  conds.forEach(c => row2.append(btn(c === 'Thunderstorm' ? 'Storm' : c, () => win.setPanelArtWeather(c)), ' '));
+  row2.append(btn('Hide', () => { out.style.display = 'none'; }));
+  out.append(row1, row2);
+}
 
 function setArt(doc, panels, variant) {
   Object.entries(PANELS).forEach(([key, sels]) => sels.forEach(sel => {
