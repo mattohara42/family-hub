@@ -208,6 +208,19 @@
 
 <div class="layout">
 
+  <!-- Comic + Panels in December only (applyHolidayFlair): garland, a ribbon
+       and bow on the clock panel, paper snowflakes taped in the gutters.
+       Grid items placed over the panels, so nothing here takes a tap. -->
+  <div id="holidayFlair" aria-hidden="true">
+    <div class="hf-garland"></div>
+    <div class="hf-ribbon"></div>
+    <div class="hf-bow"></div>
+    <div class="hf-flake hf-flake-1"></div>
+    <div class="hf-flake hf-flake-2"></div>
+    <div class="hf-flake hf-flake-3"></div>
+    <div class="hf-flake hf-flake-4"></div>
+  </div>
+
   <!-- Panels layout only (hidden in Standard): clock, date, next event -->
   <div class="card" id="heroCard" aria-live="off">
     <!-- Clock and what the day holds; over a picture it becomes a caption box (updateHeroCard) -->
@@ -731,6 +744,16 @@
             <div>
               <div class="toggle-label"><svg class="ic ic-lead" aria-hidden="true"><use href="#i-sunset"/></svg>Auto follows sunset</div>
               <div class="toggle-sub">Auto goes dark at sunset and light at sunrise, using your first weather location (7pm to 7am without one). For screens that never switch on their own. This device only.</div>
+            </div>
+          </div>
+          <div class="toggle-row settings-desktop-only" style="margin-top:10px">
+            <label class="toggle-switch">
+              <input type="checkbox" id="holidayFlairToggle" />
+              <span class="toggle-track"></span>
+            </label>
+            <div>
+              <div class="toggle-label"><svg class="ic ic-lead" aria-hidden="true"><use href="#i-gift"/></svg>Holiday decorations</div>
+              <div class="toggle-sub">Garland, a ribbon and paper snowflakes on the Comic theme's Panels layout, through December. This device only.</div>
             </div>
           </div>
         </div>
