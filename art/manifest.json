@@ -64,6 +64,10 @@
       "day": "art/comic/faded-wotd-day.webp",
       "night": "art/comic/faded-wotd-night.webp"
     },
+    "faded-wotd-summer": {
+      "day": "art/comic/faded-wotd-summer-day.webp",
+      "night": "art/comic/faded-wotd-summer-night.webp"
+    },
     "spot-meals": {
       "day": "art/comic/spot-meals.webp",
       "night": "art/comic/spot-meals.webp"
