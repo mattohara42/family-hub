@@ -5499,7 +5499,11 @@ body.theme-comic .card-header h2.narrator-caption {
   flex: 0 1 auto; margin-right: auto;
   /* In a narrow panel the caption wraps onto a second line, like a real
      caption box, instead of being cut off ("Meanwhile, at the fri…") */
-  min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15;
+  min-width: 0; line-height: 1.15;
+}
+/* :is(#id) to outrank #shopCard's own nowrap + ellipsis title rule */
+body.theme-comic :is(#shopCard, .card) .card-header h2.narrator-caption {
+  white-space: normal; overflow: visible; text-overflow: clip;
 }
 body.theme-comic .card-header h2.narrator-caption .ic { display: none; }
 body.theme-comic .cal-caption {
