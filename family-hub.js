@@ -305,6 +305,7 @@ const THEME_CAPTIONS = {
   comic: {
     todoCard:    'Our heroes must…',
     shopCard:    'Meanwhile, at the fridge…',
+    mealsPanel:  'Later, in the kitchen…',
     dadjokeCard: 'Dad says…',
     budgetCard:  'The treasury',
     // The calendar has no h2 to swap: #calCaption shows one per view
@@ -1951,6 +1952,7 @@ function renderCurrentView() {
   if (calView === 'week')   renderWeekGrid();
   if (calView === 'day')    renderDayGrid();
   if (calView === 'agenda') renderAgendaView();
+  renderMealsPanel();   // shares the meal plan; a no-op outside Panels
 
   // Show "Today" button when the view has navigated away from the current period
   const btn = document.getElementById('backToTodayBtn');
@@ -13550,6 +13552,7 @@ function applyLayout(layout) {
   applyPanelSlots();
   applyWidgetVisibility(); // Year's card visibility differs under Panels; also renders the panels
   updateHeroCard();
+  renderMealsPanel();
 }
 
 function setLayout(layout) {
@@ -13750,6 +13753,7 @@ const WX_ART_FALLBACK = { storm: 'rain', fog: 'clouds' };
 const PANEL_ART_CARDS = {
   todoCard: ['spot-todo', 'spot'],
   shopCard: ['spot-shopping', 'spot'],
+  mealsPanel: ['spot-meals', 'spot'],
   quoteCard: ['faded-quote', 'faded'], dadjokeCard: ['faded-joke', 'faded'], wotdCard: ['faded-wotd', 'faded'],
   assistantCard: ['band-more', 'band'], haCard: ['band-more', 'band'],
   choreCard: ['band-more', 'band'], countdownCard: ['band-more', 'band'],
@@ -13802,9 +13806,6 @@ function applyPanelArt() {
     el.style.setProperty('--panel-art', art ? `url("${art}")` : 'none');
     el.classList.toggle('art-' + kind, !!art);
   }
-  // Meals has no card yet: its panel is .layout::before
-  const meals = pick('spot-meals');
-  layout.style.setProperty('--panel-art-meals', meals ? `url("${meals}")` : 'none');
 }
 
 // ── More panel (Panels only) ──
@@ -13855,6 +13856,33 @@ function setPanelMoreCard(id) {
 // ── Hero card (Panels only) ──
 // Clock, date and the next event. Hidden in Standard by CSS; updateHeroCard()
 // skips the work while it isn't shown.
+// ── Meals panel (Panels only) ──
+// The next seven days of the shared meal plan, dinner first (else the first
+// meal planned). Tap a day to open its meal, or the planner when it's empty.
+function renderMealsPanel() {
+  const wrap = document.getElementById('mealsPanelDays');
+  if (!wrap || !panelsActive()) return;
+  wrap.innerHTML = '';
+  const today = new Date();
+  for (let i = 0; i < 7; i++) {
+    const dateKey = localDateKey(addDays(today, i));
+    const meals = mealPlan[dateKey] || {};
+    const type = ['dinner', 'lunch', 'breakfast'].find(t => meals[t]);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'meals-panel-day' + (i === 0 ? ' today' : '') + (type ? '' : ' empty');
+    const dow = document.createElement('span');
+    dow.className = 'meals-panel-dow';
+    dow.textContent = i === 0 ? 'Today' : addDays(today, i).toLocaleDateString([], { weekday: 'short' });
+    const name = document.createElement('span');
+    name.className = 'meals-panel-name';
+    name.textContent = type ? meals[type].name : '+ plan';
+    btn.append(dow, name);
+    btn.onclick = () => type ? openMealDetail(dateKey, type) : openMealModal(dateKey, 'all');
+    wrap.appendChild(btn);
+  }
+}
+
 function updateHeroCard() {
   if (!panelsActive()) return;
   const now = new Date();
