@@ -5967,7 +5967,8 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
      the clock sits in a caption box over it, comic style */
   html[data-layout="panels"] #heroCard.has-art .hero-info {
     padding: 12px 18px; max-width: 60%;
-    background: var(--card-bg); border: var(--card-border-width) solid var(--card-border);
+    /* See-through enough to keep the scene behind it, solid enough to read */
+    background: color-mix(in srgb, var(--surface-solid) 78%, transparent); border: var(--card-border-width) solid var(--card-border);
     border-radius: var(--radius); box-shadow: var(--card-shadow);
   }
   html[data-layout="panels"] #heroCard.has-art .hero-time { font-size: clamp(2.5rem, 9cqi, 6rem); }

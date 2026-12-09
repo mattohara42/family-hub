@@ -13779,7 +13779,10 @@ function applyPanelArt() {
   const layout = document.querySelector('.layout');
   if (!layout || !panelArt) return;
   const cls = document.body.classList;
-  const time = cls.contains('colorblind-mode') ? null : cls.contains('light-mode') ? 'day' : 'night';
+  // Day or night follows the sun once the weather says which (a Light page
+  // after sunset showed a sunny yard under a moon icon); Colors until then
+  const night = lastWxData ? !!lastWxData.night : !cls.contains('light-mode');
+  const time = cls.contains('colorblind-mode') ? null : night ? 'night' : 'day';
   const set = panelArt[appTheme] || {};
   const pick = key => (time && set[key]?.[time]) || null;
   const wx = WX_ART_KEY[panelArtWx] || null;
