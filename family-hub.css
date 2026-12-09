@@ -5497,6 +5497,13 @@ body.theme-comic .card-header h2.narrator-caption {
   letter-spacing: .02em; background: var(--caption-bg); color: var(--caption-ink);
   border: 2px solid var(--caption-ink); padding: 2px 8px;
   flex: 0 1 auto; margin-right: auto;
+  /* In a narrow panel the caption wraps onto a second line, like a real
+     caption box, instead of being cut off ("Meanwhile, at the fri…") */
+  min-width: 0; line-height: 1.15;
+}
+/* :is(#id) to outrank #shopCard's own nowrap + ellipsis title rule */
+body.theme-comic :is(#shopCard, .card) .card-header h2.narrator-caption {
+  white-space: normal; overflow: visible; text-overflow: clip;
 }
 body.theme-comic .card-header h2.narrator-caption .ic { display: none; }
 body.theme-comic .cal-caption {
@@ -5752,7 +5759,7 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
    #bottomStrip) become display: contents, so every card is a grid item and
    is placed by grid-area; no card moves in the DOM. Below the media query
    (mirrored by PANELS_MQ in family-hub.js) the page stays Standard. */
-#heroCard, #panelTabs, #panelMoreTabs, #panelCarouselDots, #panelTicker { display: none; }
+#heroCard, #mealsPanel, #panelTabs, #panelMoreTabs, #panelCarouselDots, #panelTicker { display: none; }
 /* Settings → Look & Feel → Layout: one dropdown per slot (renderPanelSlotPicker) */
 .panel-slot-picker { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .panel-slot-title { font-weight: var(--weight-semi); }
@@ -5772,7 +5779,7 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
       "top  top  top  b4   b4   side side side side tall tall tall"
       "top  top  top  b4   b4   b1   b1   b2   b2   tall tall tall"
       "b3   b3   b3   b3   b3   b1   b1   b2   b2   tall tall tall"
-      "tick tick tick tick tick tick tick tick tick tick ctrl ctrl";
+      "tick tick tick tick tick tick tick tick tick tick tick tick";
     gap: var(--panel-gutter);
     background: var(--panel-gutter-bg);
     --panel-more-tabs-h: 40px;
@@ -5849,7 +5856,8 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
     background: var(--card-bg); border: var(--card-border-width) solid var(--card-border);
     border-radius: var(--radius); height: 36px; align-self: center;
   }
-  html[data-layout="panels"] #panelTicker.empty { visibility: hidden; }
+  /* With nothing to scroll the row collapses, so no empty bar along the bottom */
+  html[data-layout="panels"] #panelTicker.empty { display: none; }
   .panel-ticker-track {
     display: inline-block; white-space: nowrap; padding-left: 100%;
     font-size: var(--text-sm); color: var(--text);
@@ -5891,16 +5899,54 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   }
   /* The Assistant's conversation fills the tall slot instead of its 260px cap */
   html[data-layout="panels"] #assistantCard.panel-more .assistant-messages { flex: 1; max-height: none; }
-  html[data-layout="panels"] #controlCard  { grid-area: ctrl; align-self: center; overflow: visible; }
-  /* Meals has no card yet (it's a modal): the grid's own ::before holds its
-     panel so the slot shows its fill instead of a hole. */
-  html[data-layout="panels"] .layout::before {
-    content: ""; grid-area: var(--place-meals, b3);
-    /* Nothing to read here yet, so its spot can sit centered */
-    background: var(--panel-art-meals, none) center / auto min(60%, 180px) no-repeat, var(--panel-fill-meal, var(--card-bg));
-    border: var(--card-border-width) solid var(--card-border); border-radius: var(--radius);
-    box-shadow: var(--card-shadow);
+  /* The status/settings strip sits in the calendar's header row, right of
+     the bulb (it used to take a whole bottom row). It shares the calendar's
+     grid cell, so it is placed, not moved; the header leaves room for it. */
+  html[data-layout="panels"] #controlCard {
+    grid-area: var(--place-calendar, side); align-self: start; justify-self: end;
+    margin: var(--panel-ctrl-top, 12px) 10px 0 0; z-index: 2; overflow: visible;
+    background: none; border: 0; box-shadow: none;
   }
+  html[data-layout="panels"] #controlCard .ctrl-header { padding: 4px 6px; gap: 8px; }
+  html[data-layout="panels"] .cal-card-header { padding-right: var(--panel-ctrl-w, 170px); }
+  /* Meals: the next seven days side by side, its spot drawing at the right end */
+  html[data-layout="panels"] #mealsPanel {
+    grid-area: var(--place-meals, b3); display: flex; flex-direction: column;
+    min-width: 0; min-height: 0; margin: 0; background: var(--panel-fill-meal, var(--card-bg));
+  }
+  html[data-layout="panels"] #mealsPanel > .card-body { flex: 1; min-height: 0; overflow: hidden; }
+  /* A wide, short panel: the spot sits to the right of the days, not under them */
+  html[data-layout="panels"] #mealsPanel.card.art-spot > .card-body { padding-bottom: 8px; padding-right: calc(var(--panel-spot-size) + 16px); }
+  .meals-panel-days { display: flex; gap: 6px; height: 100%; }
+  .meals-panel-day {
+    flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px;
+    padding: 6px 8px; border: 0; border-radius: var(--chip-radius); background: var(--well-bg);
+    color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  }
+  .meals-panel-day.today { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .meals-panel-dow { font-size: var(--text-xs); font-weight: var(--weight-semi); color: var(--muted); text-transform: uppercase; }
+  .meals-panel-name {
+    font-size: var(--text-sm); line-height: 1.25; overflow: hidden;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  }
+  .meals-panel-day.empty .meals-panel-name { color: var(--muted); }
+
+  /* Weather: the sun arc is a thin strip so the 5-day forecast fits under
+     the current conditions without scrolling (the arc filled half the panel) */
+  html[data-layout="panels"] #weatherCard .wx-sun-arc { margin: 0 0 4px; }
+  html[data-layout="panels"] #weatherCard .wx-sun-svg { max-height: 48px; }
+  html[data-layout="panels"] #weatherCard .wx-sun-readout { display: none; }
+  /* ...and the days run across in columns, not down in rows */
+  html[data-layout="panels"] #weatherCard .wx-forecast:has(> .wx-day) { flex-direction: row; gap: 4px; }
+  html[data-layout="panels"] #weatherCard .wx-day {
+    flex: 1 1 0; min-width: 0; grid-template-columns: 1fr; justify-items: center; gap: 1px;
+    padding: 3px 0; border-radius: var(--chip-radius); background: var(--well-bg); line-height: 1.25;
+  }
+  html[data-layout="panels"] #weatherCard .wx-day-bar-wrap { display: none; }
+  html[data-layout="panels"] #weatherCard .wx-day :is(.wx-day-lo, .wx-day-hi, .wx-day-rain) { min-width: 0; text-align: center; }
+  html[data-layout="panels"] #weatherCard .wx-day-hi { order: -1; grid-row: 3; }
+  html[data-layout="panels"] #weatherCard .wx-day-rain:empty { display: none; }
+  html[data-layout="panels"] #weatherCard .wx-day-icon { line-height: 1.2; }
 
   /* Each panel keeps its own size and scrolls inside, never the page */
   html[data-layout="panels"] :is(#heroCard, #weatherCard, #todoCard, #shopCard, .carousel-on) {
@@ -5912,9 +5958,9 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   }
   html[data-layout="panels"] .cal-card { min-width: 0; min-height: 0; }
 
-  /* Status details open upward from the slim control strip */
+  /* Status details drop down from the strip in the calendar header */
   html[data-layout="panels"] #ctrlBody {
-    position: absolute; right: 0; bottom: calc(100% + 6px);
+    position: absolute; right: 0; top: calc(100% + 6px);
     width: min(380px, 40vw); max-height: 70vh; overflow-y: auto;
     background: var(--surface-solid); border: 1px solid var(--card-border);
     border-radius: var(--radius); box-shadow: var(--modal-shadow);
@@ -5938,7 +5984,8 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
      the clock sits in a caption box over it, comic style */
   html[data-layout="panels"] #heroCard.has-art .hero-info {
     padding: 12px 18px; max-width: 60%;
-    background: var(--card-bg); border: var(--card-border-width) solid var(--card-border);
+    /* See-through enough to keep the scene behind it, solid enough to read */
+    background: color-mix(in srgb, var(--surface-solid) 78%, transparent); border: var(--card-border-width) solid var(--card-border);
     border-radius: var(--radius); box-shadow: var(--card-shadow);
   }
   html[data-layout="panels"] #heroCard.has-art .hero-time { font-size: clamp(2.5rem, 9cqi, 6rem); }
