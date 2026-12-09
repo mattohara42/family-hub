@@ -193,7 +193,7 @@ function trill(vel){ // fast tremolo between two adjacent high scale tones
 /* ---------- ripples & note glyphs ---------- */
 const ripples=[], notes=[];
 function ripple(x,y,big=1){ ripples.push({x,y,r:6,max:90*big,a:0.6}); }
-function noteGlyph(x,y,color){ notes.push({x,y,vy:-0.4,a:1,color,g:Math.random()<0.5?'♪':'♫'}); }
+function noteGlyph(x,y,color){ notes.push({x,y,vy:-0.4,a:1,color,g:isValentines()?'♥':Math.random()<0.5?'♪':'♫'}); }
 
 /* ---------- lily pads (static anchors) ---------- */
 const pads=[];
@@ -231,8 +231,12 @@ const fish=[];
 for(let i=0;i<6;i++){
   const c=FISH_COLORS[i%FISH_COLORS.length];
   fish.push({ x:rand(0.1,0.9)*W, y:rand(0.1,0.9)*H, h:rand(0,TAU),
-    speed:rand(14,22), dart:0, wig:rand(0,TAU), size:rand(16,24), c1:c[0], c2:c[1] });
+    speed:rand(14,22), dart:0, wig:rand(0,TAU), size:rand(16,24), c1:c[0], c2:c[1],
+    denX:rand(-50,50), denY:rand(-30,30) });   // this fish's spot in the winter huddle
 }
+// where the fish huddle through the winter: the deep middle, clear of the shore and plants
+const WINTER_DEN={x:0.55, y:0.62};
+let fishPlaced=false;
 
 /* ---------- frogs (sit on pads, hop on tap) ---------- */
 const frogs=[
@@ -366,6 +370,12 @@ window.setPondWeather = w => {
 const flakes=[]; for(let i=0;i<80;i++) flakes.push({x:rand(0,1),y:rand(0,1),r:rand(1,2.4),sp:rand(0.02,0.06),sw:rand(0,TAU),sa:rand(0.4,0.9)});
 let rainAcc=0, chopAcc=0;
 
+/* today's date, or ?date=YYYY-MM-DD to preview another day (seasons,
+   birthdays and holidays all read it; the clock stays the real time)     */
+const DATE_OVERRIDE=(()=>{ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(new URLSearchParams(location.search).get('date')||'');
+  return m?[+m[1],+m[2]-1,+m[3]]:null; })();
+function today(){ const d=new Date(); if(DATE_OVERRIDE) d.setFullYear(DATE_OVERRIDE[0],DATE_OVERRIDE[1],DATE_OVERRIDE[2]); return d; }
+
 /* ---------- seasons (real calendar date, hemisphere-aware) -------------
    The third way the pond mirrors the world outside (after time & weather):
    the year drifts through it. A subtle tint warms or cools the water, the
@@ -387,7 +397,7 @@ const SEASON=[
   {m:11.5, warmth:0.03, tint:[120,150,190], tintA:0.10, pad:[42,72,66],  fall:0.15, petals:0.00, leaf:[168,176,196], ice:0.80, young:0.00}  // winter
 ];
 function currentMonth(){
-  const d=new Date(), doy=(d - new Date(d.getFullYear(),0,1))/86400000;
+  const d=today(), doy=(d - new Date(d.getFullYear(),0,1))/86400000;
   return (doy/365.25)*12; // 0 = Jan 1 … 12 = year end
 }
 function seasonAt(m){
@@ -410,7 +420,10 @@ function seasonNow(){
 // shared each frame so the draw helpers can read the season without threading it through
 // dormantNow: 0 = pads & frogs fully present, 1 = died back / hibernating under deep ice
 // heatNow: 0 = mild, 1 = hot day (fish seek the rocks' shade)
-let season=seasonAt(6.8), warmthNow=1, iceNow=0, dormantNow=0, wasDormant=false, heatNow=0, nightNow=0;
+// winterNow: 0 = open water, 1 = winter. Reaches 1 as the first ice forms (well
+//   before dormantNow): frogs, dragonflies, the hummingbird and every migrant or
+//   hibernator are gone, and the fish huddle in the deep water, barely seen.
+let season=seasonAt(6.8), warmthNow=1, iceNow=0, dormantNow=0, winterNow=0, wasDormant=false, heatNow=0, nightNow=0;
 // drifting foliage — leaves in autumn, blossom petals in spring
 const foliage=[]; for(let i=0;i<60;i++) foliage.push({x:rand(0,1),y:rand(0,1),vy:rand(0.012,0.032),sw:rand(0,TAU),sws:rand(0.5,1.6),rot:rand(0,TAU),rs:rand(-1.4,1.4)});
 // a little school of fry that appears in spring and fades out by summer
@@ -610,7 +623,7 @@ const fireflies={
 const turtle={
   id:'turtle', name:'Painted turtle', sub:'basking in the sun',
   active:false, x:0, y:0, tx:0, ty:0, state:'in', timer:0, shift:0,
-  wants(){ return heatNow>0.6 && dormantNow<0.3; },
+  wants(){ return heatNow>0.6 && winterNow<0.01; },
   start(){ this.active=true; const yf=rand(0.42,0.86);
     this.tx=groundRightAt(yf)-6; this.ty=yf*H; this.x=-32; this.y=this.ty+rand(-8,8);
     this.state='in'; this.timer=rand(30,80); this.shift=rand(3,7);
@@ -652,7 +665,7 @@ function scatterFish(fx,r){ for(const f of fish){ if(Math.abs(f.x-fx)<r){ f.dart
 const heron={
   id:'heron', name:'Great blue heron', sub:'a still dawn',
   active:false, x:0, y:0, fy:0, state:'in', timer:0,
-  wants(){ const h=currentHour(); return h>5 && h<7.6 && dormantNow<0.6; },
+  wants(){ const h=currentHour(); return h>5 && h<7.6 && winterNow<0.01; },
   start(){ this.active=true; this.x=rand(0.24,0.42)*W; this.fy=rand(0.74,0.90)*H;
     this.y=-120; this.state='in'; this.timer=rand(26,60);
     scatterFish(this.x,150); if(padSynth) padSynth.triggerAttackRelease('D3',1.6,undefined,0.3);
@@ -688,7 +701,7 @@ const heron={
 const ducks={
   id:'ducks', name:'Mallard', sub:'an overcast afternoon',
   active:false, x:0, y:0, tx:0, dir:-1, state:'in', timer:0, wake:0, tip:0,
-  wants(){ return ((weather.cloud||0)>66 || (weather.precip||0)>0.1) && dormantNow<0.7 && nightNow<0.6; },
+  wants(){ return ((weather.cloud||0)>66 || (weather.precip||0)>0.1) && winterNow<0.01 && nightNow<0.6; },
   start(){ this.active=true; const fromRight=Math.random()<0.7;
     this.dir=fromRight?-1:1; this.x=fromRight?W+30:-30; this.y=rand(0.4,0.72)*H;
     this.tx=fromRight?rand(0.3,0.45)*W:rand(0.55,0.7)*W; this.state='in'; this.timer=rand(16,34); this.wake=0; this.tip=0;
@@ -752,7 +765,7 @@ const cardinal={
 const bats={
   id:'bats', name:'Bats', sub:'the last of the dusk',
   active:false, life:0, pool:[],
-  wants(){ const h=currentHour(); return h>18.2 && h<20.6 && dormantNow<0.5; },
+  wants(){ const h=currentHour(); return h>18.2 && h<20.6 && winterNow<0.01; },
   start(){ this.active=true; this.life=rand(24,44); this.pool.length=0;
     for(let i=0;i<3;i++) this.pool.push({ x:rand(0.2,0.9)*W, y:rand(0.14,0.58)*H, tx:rand(0.2,0.9)*W, ty:rand(0.12,0.58)*H, wing:rand(0,TAU), tick:rand(0.5,2) });
   },
@@ -788,7 +801,7 @@ let uptime=0;
 const koi={
   id:'koi', name:'Rainbow koi', sub:'a long wait, rewarded',
   active:false, x:0, y:0, h:0, wig:0, life:0, hue:0, leapT:0, leap:0,
-  wants(){ return uptime>240 && dormantNow<0.9; },
+  wants(){ return uptime>240 && winterNow<0.01; },
   start(){ this.active=true; this.life=rand(28,50); this.x=rand(0.3,0.7)*W; this.y=rand(0.35,0.75)*H;
     this.h=rand(0,TAU); this.wig=0; this.leapT=rand(6,12); this.leap=0; uptime=0;
   },
@@ -824,7 +837,7 @@ const koi={
 const swallows={
   id:'swallows', name:'Swallows', sub:'skimming a windy day',
   active:false, life:0, pool:[],
-  wants(){ return (weather.wind||0)>17 && dormantNow<0.5 && nightNow<0.5; },
+  wants(){ return (weather.wind||0)>17 && winterNow<0.01 && nightNow<0.5; },
   start(){ this.active=true; this.life=rand(22,40); this.pool.length=0;
     for(let i=0;i<3;i++) this.pool.push({ x:rand(0.2,0.9)*W, y:rand(0.3,0.75)*H, tx:rand(0.2,0.9)*W, ty:rand(0.3,0.8)*H, wing:rand(0,TAU), chit:rand(0.5,2) });
   },
@@ -857,7 +870,7 @@ const swallows={
 const swan={
   id:'swan', name:'Swan', sub:'a still, foggy morning',
   active:false, x:0, y:0, tx:0, dir:-1, state:'in', timer:0, wake:0,
-  wants(){ const h=currentHour(); return h>6 && h<10.5 && (weather.cloud||0)>75 && (weather.wind||0)<9 && dormantNow<0.7; },
+  wants(){ const h=currentHour(); return h>6 && h<10.5 && (weather.cloud||0)>75 && (weather.wind||0)<9 && winterNow<0.01; },
   start(){ this.active=true; const fromRight=Math.random()<0.7; this.dir=fromRight?-1:1;
     this.x=fromRight?W+50:-50; this.y=rand(0.42,0.72)*H; this.tx=fromRight?rand(0.32,0.5)*W:rand(0.5,0.68)*W;
     this.state='in'; this.timer=rand(20,40); this.wake=0;
@@ -945,7 +958,7 @@ const rabbit={
 const kingfisher={
   id:'kingfisher', name:'Kingfisher', sub:'a rare flash of blue',
   active:false, x:0, y:0, perchY:0, life:0, diveT:0, diving:0, splashed:false,
-  wants(){ return nightNow<0.4 && dormantNow<0.5 && (weather.cloud||0)<60; },
+  wants(){ return nightNow<0.4 && winterNow<0.01 && (weather.cloud||0)<60; },
   start(){ this.active=true; this.life=rand(20,36); this.x=rand(0.16,0.30)*W; this.perchY=rand(0.26,0.48)*H;
     this.y=this.perchY; this.diveT=rand(4,9); this.diving=0; this.splashed=false;
   },
@@ -1144,8 +1157,139 @@ const flamingo={
   }
 };
 
+
+/* ---------- holidays -----------------------------------------------------
+   A few calendar days the pond marks (all read today(), so ?date= previews
+   them): a little lit tree on the shore from Dec 1 to Jan 1, a groundhog
+   on Groundhog Day, and hearts on Valentine's Day.                         */
+function isDate(mo,da){ const d=today(); return d.getMonth()+1===mo && d.getDate()===da; }
+function isXmas(){ const d=today(), mo=d.getMonth()+1; return mo===12 || (mo===1 && d.getDate()===1); }
+function isValentines(){ return isDate(2,14); }
+function drawHeart(x,y,s){
+  ctx.beginPath(); ctx.moveTo(x,y+s*0.9);
+  ctx.bezierCurveTo(x-s*1.4,y-s*0.1, x-s*0.7,y-s*1.1, x,y-s*0.35);
+  ctx.bezierCurveTo(x+s*0.7,y-s*1.1, x+s*1.4,y-s*0.1, x,y+s*0.9); ctx.fill();
+}
+
+// Christmas — a small evergreen on the stony shore, strung with twinkling
+// lights that glow brighter after dark, and a dusting of snow once it's icy
+const XMAS_TIERS=[{y:-8,w:30,h:36},{y:-30,w:24,h:32},{y:-50,w:17,h:28}];
+const XMAS_COLORS=['#ff6b5a','#ffd66b','#7fb8ff','#fff4dc','#ff9de0'];
+const xmasLights=[];
+for(const [i,tr] of XMAS_TIERS.entries()) for(let k=0;k<4;k++){
+  const f=(k+0.5)/4, yy=tr.y-tr.h*rand(0.12,0.4);
+  const half=tr.w*(1-(tr.y-yy)/tr.h);        // stay inside the tier's slope
+  xmasLights.push({x:(f*2-1)*half*0.85, y:yy, c:XMAS_COLORS[(i*4+k)%XMAS_COLORS.length], ph:rand(0,TAU), sp:rand(1.2,2.4)});
+}
+function drawXmasTree(t){
+  const yf=0.30, x=groundRightAt(yf)*0.5, y=yf*H;
+  ctx.save(); ctx.translate(x,y);
+  ctx.fillStyle='rgba(3,10,14,0.3)'; ctx.beginPath(); ctx.ellipse(0,2,26,7,0,0,TAU); ctx.fill(); // shadow
+  ctx.fillStyle='#4a3322'; ctx.fillRect(-4,-10,8,12);                                              // trunk
+  const snow=Math.min(1, iceNow*1.4);
+  for(const tr of XMAS_TIERS){
+    ctx.fillStyle='#1f4a34';
+    ctx.beginPath(); ctx.moveTo(-tr.w,tr.y); ctx.lineTo(0,tr.y-tr.h); ctx.lineTo(tr.w,tr.y); ctx.closePath(); ctx.fill();
+    ctx.fillStyle='#2b5e42';                                                                       // lit side
+    ctx.beginPath(); ctx.moveTo(0,tr.y); ctx.lineTo(0,tr.y-tr.h); ctx.lineTo(tr.w,tr.y); ctx.closePath(); ctx.fill();
+    if(snow>0.05){ ctx.globalAlpha=0.8*snow; ctx.fillStyle='#eef5f8';                              // snow on the boughs
+      ctx.beginPath(); ctx.ellipse(-tr.w*0.55,tr.y-2,tr.w*0.32,2.4,0.2,0,TAU); ctx.ellipse(tr.w*0.5,tr.y-2,tr.w*0.3,2.2,-0.2,0,TAU); ctx.fill();
+      ctx.globalAlpha=1; }
+  }
+  const top=XMAS_TIERS[2].y-XMAS_TIERS[2].h;                                                      // star
+  ctx.fillStyle='#f5d76e'; ctx.beginPath();
+  for(let i=0;i<10;i++){ const r=i%2?2.6:6.5, a=-Math.PI/2+i*Math.PI/5; ctx.lineTo(Math.cos(a)*r, top-3+Math.sin(a)*r); }
+  ctx.closePath(); ctx.fill();
+  ctx.globalCompositeOperation='lighter';
+  const glow=0.25+0.55*nightNow;
+  for(const l of xmasLights){
+    const on=0.55+0.45*Math.sin(t*l.sp+l.ph);
+    ctx.globalAlpha=on*glow; ctx.fillStyle=l.c;
+    ctx.beginPath(); ctx.arc(l.x,l.y,6,0,TAU); ctx.fill();
+    ctx.globalAlpha=Math.min(1,0.5+on*0.5); ctx.beginPath(); ctx.arc(l.x,l.y,2.1,0,TAU); ctx.fill();
+  }
+  ctx.globalAlpha=0.2+0.5*nightNow; ctx.fillStyle='#f5d76e';
+  ctx.beginPath(); ctx.arc(0,top-3,11,0,TAU); ctx.fill();
+  ctx.restore();
+}
+
+// Groundhog — Groundhog Day only. Pokes out of a burrow on the shore and has
+// a look round. If the sun's out it sees its shadow and ducks straight back in
+// (six more weeks of winter); otherwise it lingers (an early spring).
+const groundhog={
+  id:'groundhog', name:'Groundhog', sub:'Groundhog Day',
+  active:false, x:0, y:0, rise:0, state:'up', timer:0, look:1, lookT:0, sunny:false, told:false,
+  wants(){ return false; },
+  start(){ this.active=true; const yf=0.64; this.x=groundRightAt(yf)*0.5; this.y=yf*H;
+    this.rise=0; this.state='up'; this.look=1; this.lookT=rand(1.5,3);
+    this.sunny=(weather.cloud||0)<50 && nightNow<0.5;
+    this.timer=this.sunny?rand(6,9):rand(12,18);
+    if(frogSynth) frogSynth.triggerAttackRelease('A2',0.3,undefined,0.3);
+  },
+  update(dt,t){
+    if(this.state==='up'){ this.rise=Math.min(1,this.rise+dt*0.7); if(this.rise>=1) this.state='look'; }
+    else if(this.state==='look'){
+      this.timer-=dt; this.lookT-=dt;
+      if(this.lookT<0){ this.look=-this.look; this.lookT=rand(1.2,3); }
+      if(this.timer<0){ this.state='down';
+        if(!this.told){ this.told=true;
+          showCard('Happy Groundhog Day!', this.sunny?'it saw its shadow: six more weeks of winter':'no shadow: an early spring'); }
+        if(this.sunny && frogSynth) frogSynth.triggerAttackRelease('D3',0.15,undefined,0.35);
+      }
+    } else { this.rise-=dt*(this.sunny?2.4:0.6); if(this.rise<=0){ this.active=false; return; } }
+    this.draw(t);
+  },
+  draw(t){
+    ctx.save(); ctx.translate(this.x,this.y);
+    ctx.fillStyle='#6b5338'; ctx.beginPath(); ctx.ellipse(0,2,26,9,0,0,TAU); ctx.fill();    // dirt mound
+    ctx.fillStyle='#1c140c'; ctx.beginPath(); ctx.ellipse(0,0,15,5.5,0,0,TAU); ctx.fill();  // burrow
+    if(this.sunny && this.rise>0){                                                       // its shadow
+      ctx.fillStyle=`rgba(10,8,6,${0.35*this.rise})`;
+      ctx.beginPath(); ctx.ellipse(-16-12*this.rise,3,16*this.rise,4.5,0,0,TAU); ctx.fill(); }
+    ctx.beginPath(); ctx.rect(-40,-90,80,90); ctx.clip();                                 // only above the rim
+    ctx.translate(0,(1-this.rise)*50); ctx.scale(this.look,1);
+    const sniff=Math.sin(t*9)*0.6;
+    ctx.fillStyle='#7a5a3a'; ctx.beginPath(); ctx.ellipse(0,-18,12,20,0,0,TAU); ctx.fill();   // body
+    ctx.fillStyle='#a2825c'; ctx.beginPath(); ctx.ellipse(3,-16,7,13,0,0,TAU); ctx.fill();    // belly
+    ctx.fillStyle='#5e4329'; ctx.beginPath(); ctx.arc(-3,-46,3,0,TAU); ctx.arc(7,-46,3,0,TAU); ctx.fill(); // ears
+    ctx.fillStyle='#7a5a3a'; ctx.beginPath(); ctx.ellipse(3,-39,10,9,0,0,TAU); ctx.fill();    // head
+    ctx.fillStyle='#a2825c'; ctx.beginPath(); ctx.ellipse(10,-36+sniff,5,4,0,0,TAU); ctx.fill(); // snout
+    ctx.fillStyle='#2a1c12'; ctx.beginPath(); ctx.arc(14.5,-37+sniff,1.7,0,TAU); ctx.fill();  // nose
+    ctx.fillStyle='#140e08'; ctx.beginPath(); ctx.arc(7,-42,1.5,0,TAU); ctx.fill();           // eye
+    ctx.fillStyle='#5e4329'; ctx.beginPath(); ctx.ellipse(8,-23,3,2.4,0,0,TAU); ctx.ellipse(1,-23,3,2.4,0,0,TAU); ctx.fill(); // paws
+    ctx.restore();
+  }
+};
+
+// Valentine's Day — little hearts rise from the water all day
+const HEART_COLORS=['#f2a6bd','#e8708f','#f7c6d4'];
+const hearts={
+  id:'hearts', name:'Hearts', sub:"Valentine's Day",
+  active:false, life:0, next:0, pool:[],
+  wants(){ return false; },
+  start(){ this.active=true; this.life=rand(60,90); this.next=0; this.pool.length=0; },
+  update(dt,t){
+    this.life-=dt;
+    if(this.life>0){ this.next-=dt;
+      if(this.next<0){ this.next=rand(0.9,2.2);
+        const h={x:rand(0.2,0.95)*W, y:rand(0.3,0.95)*H, vy:rand(10,20), s:rand(6,12), sw:rand(0,TAU), age:0, span:rand(6,10),
+                 c:HEART_COLORS[Math.floor(rand(0,HEART_COLORS.length))]};
+        this.pool.push(h); ripple(h.x,h.y,0.3);
+      }
+    }
+    for(let i=this.pool.length-1;i>=0;i--){ const h=this.pool[i];
+      h.age+=dt; if(h.age>h.span){ this.pool.splice(i,1); continue; }
+      h.y-=h.vy*dt; h.x+=Math.sin(t*1.2+h.sw)*8*dt;
+      ctx.globalAlpha=0.75*Math.min(1, h.age/1.5, (h.span-h.age)/2); ctx.fillStyle=h.c;
+      drawHeart(h.x,h.y,h.s);
+    }
+    ctx.globalAlpha=1;
+    if(this.life<=0 && !this.pool.length) this.active=false;
+  }
+};
+
 const DISCOVERIES=[fireflies, turtle, heron, ducks, cardinal, bats, koi, swallows, swan, shootingstar, rabbit, kingfisher,
-                   duckfamily, bunnyfamily, narwhal, flamingo];
+                   duckfamily, bunnyfamily, narwhal, flamingo, groundhog, hearts];
 const discById={}; for(const d of DISCOVERIES) discById[d.id]=d;
 // birthdays (month is 1-based). Karen's is the existing heron, kept present all day.
 const BIRTHDAYS=[
@@ -1155,7 +1299,15 @@ const BIRTHDAYS=[
   {name:'Karen',   m:6, d:25, disc:'heron'},
   {name:'Kate',    m:7, d:2,  disc:'flamingo'}
 ];
-function todaysBirthday(){ const d=new Date(), mo=d.getMonth()+1, da=d.getDate(); return BIRTHDAYS.find(b=>b.m===mo && b.d===da)||null; }
+function todaysBirthday(){ const d=today(), mo=d.getMonth()+1, da=d.getDate(); return BIRTHDAYS.find(b=>b.m===mo && b.d===da)||null; }
+// holidays: an optional card once per visit, and a visitor kept coming all day
+const HOLIDAYS=[
+  {m:2,  d:2,  disc:'groundhog'},                          // the groundhog gives its own card
+  {m:2,  d:14, disc:'hearts', card:"Happy Valentine's Day!"},
+  {m:12, d:25, card:'Merry Christmas!'}
+];
+function todaysHoliday(){ return HOLIDAYS.find(h=>isDate(h.m,h.d))||null; }
+let holidayCarded=null, holTimer=1.5;
 let discoScan=12, cycleIdx=0, holdTimer=0, bdTimer=1.5;
 function activateDisc(d, forced){
   if(d.active){ showCard(d.name,d.sub); return; }        // already out → just replay the card
@@ -1170,8 +1322,13 @@ function updateDiscoveries(dt,t){
   if(bd && discById[bd.disc]){ const d=discById[bd.disc];
     if(!d.active){ bdTimer-=dt; if(bdTimer<0){ bdTimer=rand(6,14); d.start(); showCard('Happy birthday, '+bd.name+'!', d.name); markSeen(d.id); } }
   }
+  const hol=todaysHoliday();
+  if(hol && hol.card && holidayCarded!==hol){ holidayCarded=hol; showCard(hol.card,''); }
+  if(hol && hol.disc && discById[hol.disc]){ const d=discById[hol.disc];
+    if(!d.active){ holTimer-=dt; if(holTimer<0){ holTimer=rand(20,40); d.start(); markSeen(d.id); } }
+  }
   discoScan-=dt;                                          // once in a while, if a condition is met, one may appear
-  if(discoScan<0 && !bd){ discoScan=rand(12,26);          // …but not on a birthday: the birthday animal has the pond to itself
+  if(discoScan<0 && !bd && !(hol && hol.disc)){ discoScan=rand(12,26);          // …but not on a birthday: the birthday animal has the pond to itself
     for(const d of DISCOVERIES){ if(!d.active && d.wants() && Math.random()<0.5){ activateDisc(d,false); break; } }
   }
   for(const d of DISCOVERIES) if(d.active) d.update(dt,t);
@@ -1196,8 +1353,8 @@ cv.addEventListener('pointerdown', async (e)=>{
   if(season.young>0.02) for(const b of babies){
     if(Math.hypot(x-b.x,y-b.y)<64){ b.dart=1; b.h=Math.atan2(b.y-y,b.x-x)+rand(-0.4,0.4); }
   }
-  // pads & frogs are only here outside winter dormancy
-  if(dormantNow<0.5){
+  // frogs leave with the first ice; pads hold on until the deep freeze
+  if(winterNow<0.5){
     // frogs first (they sit on top of pads): hop to a free pad, bloop on splash-down
     for(const f of frogs){
       if(f.jump) continue;
@@ -1208,6 +1365,8 @@ cv.addEventListener('pointerdown', async (e)=>{
         return;
       }
     }
+  }
+  if(dormantNow<0.5){
     // flowers
     for(const p of pads){
       if(p.flower && Math.hypot(x-p.x, y-p.y) < p.r*0.55){
@@ -1221,7 +1380,7 @@ cv.addEventListener('pointerdown', async (e)=>{
   }
   // dragonflies: dash away with a shimmer arp (gone once winter sets in)
   for(const d of flies){
-    if(dormantNow<0.5 && Math.hypot(x-d.x,y-d.y)<40){
+    if(winterNow<0.5 && Math.hypot(x-d.x,y-d.y)<40){
       d.dash=1; d.tx=rand(40,W-40); d.ty=rand(40,H*0.7);
       shimmer(d.y, 0.6);
       noteGlyph(d.x,d.y-16,'#7fd4c1'); ripple(d.x,d.y,0.4);
@@ -1309,13 +1468,14 @@ function drawPad(p,t){
       }
     }
     ctx.fillStyle = o>0.5 ? '#f5c96b' : '#e8a0b4';
+    ctx.globalAlpha = vis;                   // the centre dies back with its pad
     ctx.beginPath(); ctx.arc(0,0,6+4*o,0,TAU); ctx.fill();
     ctx.restore(); ctx.globalAlpha=1;
   }
 }
 function drawFrog(f,dt,t){
-  if(dormantNow>=0.999) return;           // hibernating on the pond floor
-  const fvis=1-dormantNow;
+  if(winterNow>=0.999) return;            // hibernating on the pond floor
+  const fvis=1-winterNow;
   let x,y,squash=1;
   if(f.jump){
     const j=f.jump; j.t+=dt*2.1;
@@ -1326,7 +1486,7 @@ function drawFrog(f,dt,t){
   } else {
     const p=pads[f.pad]; x=p.x; y=p.y+Math.sin(t*0.7+p.bob)*2-8;
     f.croak-=dt;
-    if(f.croak<-f.croakT && dormantNow<0.4){ f.croak=1; f.croakT=rand(6,14)/(0.2+0.8*warmthNow); noteGlyph(x,y-36,'#8fb573'); croakSound(y); }
+    if(f.croak<-f.croakT && winterNow<0.4){ f.croak=1; f.croakT=rand(6,14)/(0.2+0.8*warmthNow); noteGlyph(x,y-36,'#8fb573'); croakSound(y); }
   }
   ctx.save(); ctx.translate(x,y-6); ctx.scale(1/squash, squash);
   ctx.globalAlpha=fvis;
@@ -1342,8 +1502,8 @@ function drawFrog(f,dt,t){
   ctx.restore();
 }
 function drawFly(d,dt,t){
-  if(dormantNow>=0.999) return;           // adult dragonflies are gone for the winter
-  const dvis=1-dormantNow;
+  if(winterNow>=0.999) return;            // adult dragonflies are gone for the winter
+  const dvis=1-winterNow;
   d.wing+=dt*40;
   const sp = d.dash>0 ? 8 : 2.2; d.dash=Math.max(0,d.dash-dt*1.2);
   const ease=Math.min(1, dt*60*0.01*sp);
@@ -1412,13 +1572,23 @@ function drawFish(f,dt,t){
       }
     }
   }
-  const sp=f.speed*(1+f.dart*9)*(1-iceNow*0.72)*(inShade?0.4:1);   // sluggish under ice; loiter in shade
+  // winter: drift back to the huddle and hang there, barely stirring
+  let huddled=false;
+  if(winterNow>0 && f.dart<=0){
+    const gx=WINTER_DEN.x*W+f.denX, gy=WINTER_DEN.y*H+f.denY, dd=Math.hypot(gx-f.x,gy-f.y);
+    huddled = dd<30;
+    if(!huddled){
+      const des=Math.atan2(gy-f.y,gx-f.x), diff=Math.atan2(Math.sin(des-f.h),Math.cos(des-f.h));
+      f.h += diff*Math.min(1, winterNow*dt*1.5);
+    }
+  }
+  const sp=f.speed*(1+f.dart*9)*(1-iceNow*0.72)*(inShade?0.4:1)*(huddled?0.35:1);   // sluggish under ice; loiter in shade
   f.h += (Math.sin(t*0.35+f.wig*0.11)*0.01 + rand(-0.02,0.02))*fk;
   f.x += Math.cos(f.h)*sp*dt; f.y += Math.sin(f.h)*sp*dt;
   const m=60, lm=W*0.15;   // stay off the left shore
   if(f.x<lm||f.x>W-m||f.y<m||f.y>H-m){ f.h=Math.atan2(H/2-f.y,W/2-f.x)+rand(-0.5,0.5); }
   ctx.save(); ctx.translate(f.x,f.y); ctx.rotate(f.h);
-  ctx.globalAlpha=0.85*(1-iceNow*0.3);   // dimmer, seen through the ice
+  ctx.globalAlpha=0.85*(1-iceNow*0.3)*(1-winterNow*0.75);   // dimmer, seen through the ice; faint in winter
   const s=f.size, tw=Math.sin(f.wig)*0.5;
   ctx.fillStyle=f.c1;
   ctx.beginPath();                                                    // tail
@@ -1498,8 +1668,12 @@ function buildIce(ice){
   }
   // cracks
   ctx.globalAlpha=Math.min(0.6, ice*0.7); ctx.strokeStyle='rgba(242,249,253,0.8)'; ctx.lineWidth=1.2; ctx.lineJoin='round';
-  for(const cr of iceCracks){ ctx.beginPath();
-    cr.forEach((p,k)=>{ const X=((p[0]%1)+1)%1*W, Y=((p[1]%1)+1)%1*H; k?ctx.lineTo(X,Y):ctx.moveTo(X,Y); });
+  for(const cr of iceCracks){ ctx.beginPath(); let px=0, py=0;
+    // each point wraps onto the screen on its own, so a crack that runs off one
+    // edge jumps to the other: lift the pen there instead of drawing across
+    cr.forEach((p,k)=>{ const X=((p[0]%1)+1)%1*W, Y=((p[1]%1)+1)%1*H;
+      if(k && Math.abs(X-px)<W/2 && Math.abs(Y-py)<H/2) ctx.lineTo(X,Y); else ctx.moveTo(X,Y);
+      px=X; py=Y; });
     ctx.stroke();
   }
   return {c,ice};
@@ -1533,6 +1707,9 @@ function frame(now){
   season=seasonNow(); warmthNow=season.warmth; iceNow=season.ice;   // refresh the season for every draw helper
   // deep ice sends the lily pads into dieback and the frogs into hibernation
   dormantNow=Math.max(0, Math.min(1, (iceNow-0.15)/0.5));
+  winterNow=Math.max(0, Math.min(1, (iceNow-0.03)/0.09));
+  if(!fishPlaced){ fishPlaced=true;   // waking up in winter: start in the huddle rather than swim there for minutes
+    if(winterNow>0.5) for(const f of fish){ f.x=WINTER_DEN.x*W+f.denX; f.y=WINTER_DEN.y*H+f.denY; } }
   const nowDormant=dormantNow>0.5;
   if(nowDormant!==wasDormant){ wasDormant=nowDormant;   // silence / restore open-flower drones across the transition
     for(const p of pads){ if(p.flower && p.flower.gain) p.flower.gain.gain.rampTo((p.flower.open && !nowDormant)?0.1:0, 3); }
@@ -1608,7 +1785,7 @@ function frame(now){
   // but it can't break the surface through solid winter ice)
   idleT-=dt;
   if(idleT<0){ idleT=rand(4,9)*(1-Math.min(wind/60,0.45));
-    if(Math.random()>=iceNow){
+    if(Math.random()>=Math.max(iceNow, winterNow)){
       const f=fish[Math.floor(rand(0,fish.length))];
       ripple(f.x,f.y,0.8); noteGlyph(f.x,f.y-12,'#f0ad7e');
       pluck(f.y, 0.3);
@@ -1617,13 +1794,13 @@ function frame(now){
   // ...a frog wanders to a new pad on its own (softer bloop) — not while hibernating
   frogIdleT-=dt;
   if(frogIdleT<0){ frogIdleT=rand(18,36);
-    if(dormantNow<0.5){
+    if(winterNow<0.5){
       const f=frogs[Math.floor(rand(0,frogs.length))];
       if(!f.jump){ hopFrog(f, 0.35); noteGlyph(f.jump.from.x, f.jump.from.y-40, '#8fb573'); }
     }
   }
   // ...and the hummingbird pays a rare visit to a flower (only when there are flowers)
-  if(!hum){ humTimer-=dt; if(humTimer<0){ if(dormantNow<0.5) spawnHum(); humTimer=rand(45,90); } }
+  if(!hum){ humTimer-=dt; if(humTimer<0){ if(winterNow<0.01) spawnHum(); humTimer=rand(45,90); } }
 
   // water flow: faint dimples at the pump intake
   pumpAcc+=dt;
@@ -1682,6 +1859,8 @@ function frame(now){
   for(const L of rockLayers) ctx.drawImage(L.c,L.x,L.y,L.w,L.h);
   // tall water plants rise up among the rocks to break up the frame
   plants.forEach(pl=>drawPlant(pl,t));
+
+  if(isXmas()) drawXmasTree(t);
 
   // rare discoveries (fireflies, basking turtle, …) drawn over the scene
   updateDiscoveries(dt,t);
