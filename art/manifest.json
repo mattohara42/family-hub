@@ -1,0 +1,76 @@
+{
+  "comic": {
+    "hero": {
+      "day": "art/comic/hero-day.webp",
+      "night": "art/comic/hero-night.webp"
+    },
+    "weather-clear": {
+      "day": "art/comic/weather-clear-day.webp",
+      "night": "art/comic/weather-clear-night.webp"
+    },
+    "weather-clouds": {
+      "day": "art/comic/weather-clouds-day.webp",
+      "night": "art/comic/weather-clouds-night.webp"
+    },
+    "weather-rain": {
+      "day": "art/comic/weather-rain-day.webp",
+      "night": "art/comic/weather-rain-night.webp"
+    },
+    "weather-fog": {
+      "day": "art/comic/weather-fog-day.webp",
+      "night": "art/comic/weather-fog-night.webp"
+    },
+    "weather-storm": {
+      "day": "art/comic/weather-storm-day.webp",
+      "night": "art/comic/weather-storm-night.webp"
+    },
+    "weather-snow": {
+      "day": "art/comic/weather-snow-day.webp",
+      "night": "art/comic/weather-snow-night.webp"
+    },
+    "spot-todo": {
+      "day": "art/comic/spot-todo.webp",
+      "night": "art/comic/spot-todo.webp"
+    },
+    "spot-shopping": {
+      "day": "art/comic/spot-shopping.webp",
+      "night": "art/comic/spot-shopping.webp"
+    },
+    "band-more": {
+      "day": "art/comic/band-more-day.webp",
+      "night": "art/comic/band-more-night.webp"
+    },
+    "band-more-winter": {
+      "day": "art/comic/band-more-winter-day.webp",
+      "night": "art/comic/band-more-winter-night.webp"
+    },
+    "band-more-summer": {
+      "day": "art/comic/band-more-summer-day.webp",
+      "night": "art/comic/band-more-summer-night.webp"
+    },
+    "faded-quote": {
+      "day": "art/comic/faded-quote-day.webp",
+      "night": "art/comic/faded-quote-night.webp"
+    },
+    "faded-quote-december": {
+      "day": "art/comic/faded-quote-december-day.webp",
+      "night": "art/comic/faded-quote-december-night.webp"
+    },
+    "faded-joke": {
+      "day": "art/comic/faded-joke-day.webp",
+      "night": "art/comic/faded-joke-night.webp"
+    },
+    "faded-wotd": {
+      "day": "art/comic/faded-wotd-day.webp",
+      "night": "art/comic/faded-wotd-night.webp"
+    },
+    "faded-wotd-summer": {
+      "day": "art/comic/faded-wotd-summer-day.webp",
+      "night": "art/comic/faded-wotd-summer-night.webp"
+    },
+    "spot-meals": {
+      "day": "art/comic/spot-meals.webp",
+      "night": "art/comic/spot-meals.webp"
+    }
+  }
+}

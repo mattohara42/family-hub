@@ -210,22 +210,18 @@
 
   <!-- Panels layout only (hidden in Standard): clock, date, next event -->
   <div class="card" id="heroCard" aria-live="off">
-    <div id="heroTime" class="hero-time"></div>
-    <div id="heroDate" class="hero-date"></div>
-    <div class="hero-next"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg><span id="heroNext"></span></div>
+    <!-- Clock and what the day holds; over a picture it becomes a caption box (updateHeroCard) -->
+    <div class="hero-info">
+      <div id="heroTime" class="hero-time"></div>
+      <div id="heroDate" class="hero-date"></div>
+      <div id="heroWx" class="hero-wx"></div>
+      <ul id="heroEvents" class="hero-events"></ul>
+      <div class="hero-facts"><span id="heroTodos"></span><span id="heroCountdown"></span></div>
+    </div>
   </div>
 
   <!-- Panels layout only: picks which card without a panel fills the "more" slot (renderPanelMoreTabs) -->
   <div id="panelMoreTabs" class="cal-view-tabs" role="group" aria-label="More cards"></div>
-
-  <!-- Panels layout only: the calendar view switcher as a strip along the bottom -->
-  <div id="panelTabs" class="cal-view-tabs">
-    <button class="cal-view-tab" id="panelTab_month"  onclick="switchCalView('month')">Month</button>
-    <button class="cal-view-tab" id="panelTab_week"   onclick="switchCalView('week')">Week</button>
-    <button class="cal-view-tab" id="panelTab_day"    onclick="switchCalView('day')">Day</button>
-    <button class="cal-view-tab" id="panelTab_agenda" onclick="switchCalView('agenda')">Agenda</button>
-    <button class="cal-view-tab" id="panelYearBtn" onclick="toggleYearDrawer()" aria-expanded="false" title="Year at a Glance"><svg class="ic" aria-hidden="true"><use href="#i-calendar-range"/></svg>Year</button>
-  </div>
 
   <!-- Panels layout only: dots that pick the small card the carousel shows (renderPanelCarousel) -->
   <div id="panelCarouselDots" role="group" aria-label="Small cards"></div>
@@ -279,6 +275,14 @@
             <button class="cal-view-tab" id="viewTab_agenda" onclick="switchCalView('agenda')">Agenda</button>
           </div>
         </div>
+      </div>
+      <!-- Panels layout only: the calendar view switcher, a row under the header -->
+      <div id="panelTabs" class="cal-view-tabs">
+        <button class="cal-view-tab" id="panelTab_month"  onclick="switchCalView('month')">Month</button>
+        <button class="cal-view-tab" id="panelTab_week"   onclick="switchCalView('week')">Week</button>
+        <button class="cal-view-tab" id="panelTab_day"    onclick="switchCalView('day')">Day</button>
+        <button class="cal-view-tab" id="panelTab_agenda" onclick="switchCalView('agenda')">Agenda</button>
+        <button class="cal-view-tab" id="panelYearBtn" onclick="toggleYearDrawer()" aria-expanded="false" title="Year at a Glance"><svg class="ic" aria-hidden="true"><use href="#i-calendar-range"/></svg>Year</button>
       </div>
       <div class="card-body">
         <!-- Narrator caption for themes that set one (THEME_CAPTIONS.calendar) -->

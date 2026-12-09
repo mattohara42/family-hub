@@ -882,7 +882,6 @@ function renderBudgetCard() {
     // Still sync the privacy buttons: deleting the last bill must hide the
     // mobile header's eye, which only shows while there are bills to hide.
     applyBudgetPrivacy();
-    applyPanelSlots();
     return;
   }
   if (widgetVisibility.budget) card.style.display = '';
@@ -988,7 +987,6 @@ function renderBudgetCard() {
   body.appendChild(manageList);
 
   applyBudgetPrivacy();
-  applyPanelSlots();
 }
 
 // Applied after every renderBudgetCard() so it always has the last word on
@@ -1510,6 +1508,7 @@ window.addEventListener('load', () => {
   bootStep('colors',          () => applyAppMode(appMode));
   bootStep('theme',           () => { applyTheme(appTheme); renderThemeButtons(); });
   bootStep('layout',          () => { applyLayout(appLayout); renderLayoutButtons(); renderPanelSlotPicker(); });
+  bootStep('panelArt',        loadPanelArt);
   bootStep('motion',          applyMotion);
   bootStep('wall display',    applyWallDisplay);
   bootStep('app title',       applyAppTitle);
@@ -1931,7 +1930,7 @@ function switchCalView(view) {
   calView = view;
   localStorage.setItem('fh_calView', view);
   ['month','week','day','agenda'].forEach(v => {
-    // Header tabs, plus Panels' bottom strip (#panelTabs)
+    // Header tabs, plus the Panels row inside the calendar panel (#panelTabs)
     document.querySelectorAll(`#viewTab_${v}, #panelTab_${v}`).forEach(btn => btn.classList.toggle('active', v === view));
   });
   const sel = document.getElementById('calViewSelect');   // mobile's one-row header
@@ -5766,6 +5765,8 @@ function renderWeatherData(data) {
     };
     cardEl.style.setProperty('--wx-tint', tints[data.icon] || 'transparent');
   }
+  setPanelArtWeather(data.icon);
+  updateHeroCard();
   document.getElementById('wHigh').textContent  = data.hi + '°';
   document.getElementById('wLow').textContent   = data.lo + '°';
   document.getElementById('wRain').textContent  = data.rain + '%';
@@ -13362,6 +13363,7 @@ function applyAppMode(mode) {
   if (effective === 'colorblind') document.body.classList.add('colorblind-mode');
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = THEME_COLORS[effective] || THEME_COLORS.dark;
+  applyPanelArt();
 }
 
 // Keep 'auto' in sync with the device's day/night switch — mirrors the
@@ -13457,6 +13459,7 @@ function applyTheme(theme) {
     if (t.id !== 'tactile') document.body.classList.toggle('theme-' + t.id, t.id === theme);
   });
   applyThemeCaptions();
+  applyPanelArt();
 }
 
 function setTheme(theme) {
@@ -13576,15 +13579,14 @@ PANELS_MQ.addEventListener('change', () => { syncBesidePlacement(); applyWidgetV
 // content's grid-area in family-hub.css reads that variable, so nothing is
 // reparented. Picking content that's already elsewhere swaps the two.
 const PANEL_SLOTS = [
-  { id: 'big',  label: 'Large, left' },
-  { id: 'tall', label: 'Tall, left of center' },
-  { id: 'top',  label: 'Top, middle' },
-  { id: 'mid',  label: 'Center' },
-  { id: 'side', label: 'Right column' },
-  { id: 'b1',   label: 'Bottom 1 (wide)' },
-  { id: 'b2',   label: 'Bottom 2 (wide)' },
-  { id: 'b3',   label: 'Bottom 3' },
-  { id: 'b4',   label: 'Bottom 4' },
+  { id: 'big',  label: 'Large, top left' },
+  { id: 'top',  label: 'Under the large, left' },
+  { id: 'b4',   label: 'Under the large, right' },
+  { id: 'b3',   label: 'Bottom left (wide)' },
+  { id: 'side', label: 'Center column' },
+  { id: 'b1',   label: 'Under the center, left' },
+  { id: 'b2',   label: 'Under the center, right' },
+  { id: 'tall', label: 'Right column' },
 ];
 const PANEL_CONTENTS = [
   { id: 'hero',     label: 'Clock and next event' },
@@ -13595,9 +13597,9 @@ const PANEL_CONTENTS = [
   { id: 'todo',     label: 'To-Do' },
   { id: 'shopping', label: 'Shopping' },
   { id: 'meals',    label: 'Meals' },
-  { id: 'budget',   label: 'Budget' },
 ];
-const PANEL_SLOT_DEFAULTS = { big: 'hero', tall: 'more', top: 'weather', mid: 'budget', side: 'calendar',
+// Budget has no panel (2026-12-09: Matt chose Meals over a short Budget strip)
+const PANEL_SLOT_DEFAULTS = { big: 'hero', tall: 'more', top: 'weather', side: 'calendar',
   b1: 'todo', b2: 'shopping', b3: 'meals', b4: 'small' };
 // A saved map must place every content exactly once, or it's ignored.
 function loadPanelSlots() {
@@ -13612,11 +13614,6 @@ function applyPanelSlots() {
   const layout = document.querySelector('.layout');
   if (!layout) return;
   PANEL_SLOTS.forEach(sl => layout.style.setProperty(`--place-${panelSlots[sl.id]}`, sl.id));
-  // Budget hides itself with no bills (or its widget off). In the center slot
-  // that would leave a hole, so whatever sits in the slot above stretches down.
-  const budget = document.getElementById('budgetCard');
-  if (panelSlots.mid === 'budget' && budget?.style.display === 'none')
-    layout.style.setProperty(`--place-${panelSlots.top}`, 'top-start / top-start / mid-end / top-end');
 }
 
 function setPanelSlot(slot, content) {
@@ -13725,6 +13722,81 @@ document.addEventListener('pointerdown', e => {
   toggleYearDrawer(false);
 }, true);   // capture: some cards stop pointer events from bubbling
 
+// ── Panel art (Panels only) ──
+// The clock (hero) panel's picture, listed in art/manifest.json by theme,
+// then picture, then day/night. Day/night follows the resolved Colors (Light =
+// day, Dark = night); Accessible gets no art. The weather pictures
+// (weather-<cond>) win, falling back storm -> rain and fog -> clouds, then to
+// the plain 'hero' picture; with none the panel keeps its flat fill.
+// applyPanelArt() only sets --panel-art-hero on .layout and .has-art on the
+// hero; family-hub.css decides how it shows.
+let panelArt = null;      // the manifest, once loaded
+let panelArtWx = null;    // current weather condition, from renderWeather
+const WX_ART_KEY = { Clear: 'clear', Clouds: 'clouds', Rain: 'rain', Drizzle: 'rain', Snow: 'snow',
+  Thunderstorm: 'storm', Fog: 'fog', Mist: 'fog', Haze: 'fog' };
+const WX_ART_FALLBACK = { storm: 'rain', fog: 'clouds' };
+// Card id -> [manifest picture, treatment]. Text-heavy panels (the calendar,
+// weather) get none. The "more" cards share one band, shown on whichever is chosen.
+const PANEL_ART_CARDS = {
+  todoCard: ['spot-todo', 'spot'],
+  shopCard: ['spot-shopping', 'spot'],
+  quoteCard: ['faded-quote', 'faded'], dadjokeCard: ['faded-joke', 'faded'], wotdCard: ['faded-wotd', 'faded'],
+  assistantCard: ['band-more', 'band'], haCard: ['band-more', 'band'],
+  choreCard: ['band-more', 'band'], countdownCard: ['band-more', 'band'],
+};
+
+async function loadPanelArt() {
+  try {
+    const res = await fetch('art/manifest.json');
+    panelArt = res.ok ? await res.json() : {};
+  } catch (err) {
+    panelArt = {};
+    logError('panelArt', err);
+  }
+  applyPanelArt();
+}
+
+function setPanelArtWeather(condition) {
+  panelArtWx = condition;
+  applyPanelArt();
+}
+
+function applyPanelArt() {
+  const layout = document.querySelector('.layout');
+  if (!layout || !panelArt) return;
+  const cls = document.body.classList;
+  const time = cls.contains('colorblind-mode') ? null : cls.contains('light-mode') ? 'day' : 'night';
+  const set = panelArt[appTheme] || {};
+  const pick = key => (time && set[key]?.[time]) || null;
+  const wx = WX_ART_KEY[panelArtWx] || null;
+  let wxUrl = wx && pick('weather-' + wx);
+  if (!wxUrl && WX_ART_FALLBACK[wx]) wxUrl = pick('weather-' + WX_ART_FALLBACK[wx]);
+  // The weather pictures go behind the clock, not the weather panel: the
+  // weather panel's text fought them (2026-12-08). The house picture is the
+  // fallback before weather loads or when the condition has no art.
+  const url = wxUrl || pick('hero');
+  layout.style.setProperty('--panel-art-hero', url ? `url("${url}")` : 'none');
+  document.getElementById('heroCard')?.classList.toggle('has-art', !!url);
+  // The other panels: a small spot drawing in a corner, a picture band along
+  // the bottom, or a faded picture behind a line or two of big type, chosen
+  // by how much text each carries (PANEL_ART_CARDS)
+  // A picture's "-winter" version wins December to February and its "-summer"
+  // one June to August, when the set has one; in December a "-december"
+  // version (holiday decorations) beats both
+  const month = new Date().getMonth();
+  const season = [11, 0, 1].includes(month) ? 'winter' : [5, 6, 7].includes(month) ? 'summer' : null;
+  for (const [id, [key, kind]] of Object.entries(PANEL_ART_CARDS)) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const art = (month === 11 && pick(key + '-december')) || (season && pick(key + '-' + season)) || pick(key);
+    el.style.setProperty('--panel-art', art ? `url("${art}")` : 'none');
+    el.classList.toggle('art-' + kind, !!art);
+  }
+  // Meals has no card yet: its panel is .layout::before
+  const meals = pick('spot-meals');
+  layout.style.setProperty('--panel-art-meals', meals ? `url("${meals}")` : 'none');
+}
+
 // ── More panel (Panels only) ──
 // Cards you tap (PANEL_MORE_CARDS) share the "more" slot (beside the hero
 // by default), one at a time, picked by icon tabs in #panelMoreTabs.
@@ -13779,7 +13851,16 @@ function updateHeroCard() {
   const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
   set('heroTime', now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
   set('heroDate', now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
-  set('heroNext', getNextCalendarEvent() || 'Nothing else today');
+  // Weather, the next few events, to-dos due and the nearest countdown, so
+  // the biggest panel says what the day holds (2026-12-09)
+  set('heroWx', lastWxData ? `${WX_ICONS[lastWxData.icon] || ''} ${lastWxData.temp}° ${lastWxData.desc || ''}`.trim() : '');
+  const evs = upcomingCalendarEvents(3);
+  const list = document.getElementById('heroEvents');
+  if (list) list.innerHTML = evs.length ? evs.map(e => `<li>${esc(e)}</li>`).join('') : '<li>Nothing else today</li>';
+  const due = todosDueOnDate(localDateKey(now)).length;
+  set('heroTodos', due ? `${due} to-do${due === 1 ? '' : 's'} due today` : '');
+  const cd = countdowns.map(c => ({ ...c, days: countdownDays(c) })).filter(c => c.days >= 0).sort((a, b) => a.days - b.days)[0];
+  set('heroCountdown', cd ? `${cd.emoji || '⏳'} ${cd.days === 0 ? 'Today' : cd.days + (cd.days === 1 ? ' day' : ' days')}: ${cd.label}` : '');
 }
 setInterval(updateHeroCard, 15000);
 
@@ -14997,6 +15078,12 @@ function saverInNightWindow(d = new Date()) {
 /** Next upcoming calendar event across enabled calendars: the soonest timed
     event later today, else tomorrow's first event. Returns display text or null. */
 function getNextCalendarEvent() {
+  return upcomingCalendarEvents(1)[0] || null;
+}
+
+// The next `limit` events as text lines: today's timed events still to come,
+// then tomorrow's (all-day first). Holidays and hidden calendars are skipped.
+function upcomingCalendarEvents(limit) {
   const now = new Date();
   const todayKey = localDateKey(now);
   const tmrw = new Date(now); tmrw.setDate(tmrw.getDate() + 1);
@@ -15013,15 +15100,13 @@ function getNextCalendarEvent() {
   const todayTimed = collect(todayKey)
     .filter(ev => !ev.allDay && ev.startDT && new Date(ev.startDT) >= now)
     .sort((a, b) => new Date(a.startDT) - new Date(b.startDT));
-  if (todayTimed.length) return `${todayTimed[0].summary} · ${fmt(todayTimed[0].startDT)}`;
+  const lines = todayTimed.map(ev => `${ev.summary} · ${fmt(ev.startDT)}`);
+  if (lines.length >= limit) return lines.slice(0, limit);
   const tomorrow = collect(tomorrowKey)
     .sort((a, b) => (a.allDay ? 1 : 0) - (b.allDay ? 1 : 0) ||
                     new Date(a.startDT || 0) - new Date(b.startDT || 0));
-  if (tomorrow.length) {
-    const ev = tomorrow[0];
-    return `Tomorrow: ${ev.summary}` + (ev.allDay || !ev.startDT ? '' : ` · ${fmt(ev.startDT)}`);
-  }
-  return null;
+  tomorrow.forEach(ev => lines.push(`Tomorrow: ${ev.summary}` + (ev.allDay || !ev.startDT ? '' : ` · ${fmt(ev.startDT)}`)));
+  return lines.slice(0, limit);
 }
 
 function resetSaverIdleTimer() {
