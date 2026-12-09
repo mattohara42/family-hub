@@ -48,7 +48,7 @@ function showReview() {
     b.type = 'button'; b.textContent = label; b.onclick = fn;
     return b;
   };
-  out.innerHTML = '<div><b>Art review.</b> No weather? Add ?city=YourTown to this page's address.</div>';
+  out.innerHTML = '<div><b>Art review.</b> No weather? Add &amp;city=YourTown to the address.</div>';
   const row1 = document.createElement('div'), row2 = document.createElement('div');
   row1.append(btn('Day', () => win.applyAppMode('light')), ' ', btn('Night', () => win.applyAppMode('dark')));
   conds.forEach(c => row2.append(btn(c === 'Thunderstorm' ? 'Storm' : c, () => win.setPanelArtWeather(c)), ' '));
