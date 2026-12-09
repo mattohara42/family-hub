@@ -13863,7 +13863,7 @@ function updateHeroCard() {
   set('heroDate', now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }));
   // Weather, the next few events, to-dos due and the nearest countdown, so
   // the biggest panel says what the day holds (2026-12-09)
-  set('heroWx', lastWxData ? `${WX_ICONS[lastWxData.icon] || ''} ${lastWxData.temp}° ${lastWxData.desc || ''}`.trim() : '');
+  set('heroWx', lastWxData ? `${wxIcon(lastWxData.icon, lastWxData.night)} ${lastWxData.temp}° ${lastWxData.desc || ''}`.trim() : '');
   const evs = upcomingCalendarEvents(3);
   const list = document.getElementById('heroEvents');
   if (list) list.innerHTML = evs.length ? evs.map(e => `<li>${esc(e)}</li>`).join('') : '<li>Nothing else today</li>';

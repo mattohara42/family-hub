@@ -5902,6 +5902,23 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
     box-shadow: var(--card-shadow);
   }
 
+  /* Weather: the sun arc is a thin strip so the 5-day forecast fits under
+     the current conditions without scrolling (the arc filled half the panel) */
+  html[data-layout="panels"] #weatherCard .wx-sun-arc { margin: 0 0 4px; }
+  html[data-layout="panels"] #weatherCard .wx-sun-svg { max-height: 48px; }
+  html[data-layout="panels"] #weatherCard .wx-sun-readout { display: none; }
+  /* ...and the days run across in columns, not down in rows */
+  html[data-layout="panels"] #weatherCard .wx-forecast:has(> .wx-day) { flex-direction: row; gap: 4px; }
+  html[data-layout="panels"] #weatherCard .wx-day {
+    flex: 1 1 0; min-width: 0; grid-template-columns: 1fr; justify-items: center; gap: 1px;
+    padding: 3px 0; border-radius: var(--chip-radius); background: var(--well-bg); line-height: 1.25;
+  }
+  html[data-layout="panels"] #weatherCard .wx-day-bar-wrap { display: none; }
+  html[data-layout="panels"] #weatherCard .wx-day :is(.wx-day-lo, .wx-day-hi, .wx-day-rain) { min-width: 0; text-align: center; }
+  html[data-layout="panels"] #weatherCard .wx-day-hi { order: -1; grid-row: 3; }
+  html[data-layout="panels"] #weatherCard .wx-day-rain:empty { display: none; }
+  html[data-layout="panels"] #weatherCard .wx-day-icon { line-height: 1.2; }
+
   /* Each panel keeps its own size and scrolls inside, never the page */
   html[data-layout="panels"] :is(#heroCard, #weatherCard, #todoCard, #shopCard, .carousel-on) {
     min-width: 0; min-height: 0; margin: 0;
