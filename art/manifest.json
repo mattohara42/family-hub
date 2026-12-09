@@ -44,6 +44,10 @@
       "day": "art/comic/band-more-winter-day.webp",
       "night": "art/comic/band-more-winter-night.webp"
     },
+    "band-more-summer": {
+      "day": "art/comic/band-more-summer-day.webp",
+      "night": "art/comic/band-more-summer-night.webp"
+    },
     "faded-quote": {
       "day": "art/comic/faded-quote-day.webp",
       "night": "art/comic/faded-quote-night.webp"

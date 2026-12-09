@@ -13780,14 +13780,15 @@ function applyPanelArt() {
   // The other panels: a small spot drawing in a corner, a picture band along
   // the bottom, or a faded picture behind a line or two of big type, chosen
   // by how much text each carries (PANEL_ART_CARDS)
-  // December to February a picture's "-winter" version wins, when the set has
-  // one, and in December a "-december" version (holiday decorations) beats both
+  // A picture's "-winter" version wins December to February and its "-summer"
+  // one June to August, when the set has one; in December a "-december"
+  // version (holiday decorations) beats both
   const month = new Date().getMonth();
-  const winter = [11, 0, 1].includes(month);
+  const season = [11, 0, 1].includes(month) ? 'winter' : [5, 6, 7].includes(month) ? 'summer' : null;
   for (const [id, [key, kind]] of Object.entries(PANEL_ART_CARDS)) {
     const el = document.getElementById(id);
     if (!el) continue;
-    const art = (month === 11 && pick(key + '-december')) || (winter && pick(key + '-winter')) || pick(key);
+    const art = (month === 11 && pick(key + '-december')) || (season && pick(key + '-' + season)) || pick(key);
     el.style.setProperty('--panel-art', art ? `url("${art}")` : 'none');
     el.classList.toggle('art-' + kind, !!art);
   }
