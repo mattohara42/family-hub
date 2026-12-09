@@ -210,9 +210,14 @@
 
   <!-- Panels layout only (hidden in Standard): clock, date, next event -->
   <div class="card" id="heroCard" aria-live="off">
-    <div id="heroTime" class="hero-time"></div>
-    <div id="heroDate" class="hero-date"></div>
-    <div class="hero-next"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg><span id="heroNext"></span></div>
+    <!-- Clock and what the day holds; over a picture it becomes a caption box (updateHeroCard) -->
+    <div class="hero-info">
+      <div id="heroTime" class="hero-time"></div>
+      <div id="heroDate" class="hero-date"></div>
+      <div id="heroWx" class="hero-wx"></div>
+      <ul id="heroEvents" class="hero-events"></ul>
+      <div class="hero-facts"><span id="heroTodos"></span><span id="heroCountdown"></span></div>
+    </div>
   </div>
 
   <!-- Panels layout only: picks which card without a panel fills the "more" slot (renderPanelMoreTabs) -->

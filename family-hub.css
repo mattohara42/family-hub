@@ -5762,23 +5762,25 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
 @media (min-width: 900px) and (min-height: 501px) and (orientation: landscape) {
   html[data-layout="panels"] .layout {
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-rows: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.8fr) auto;
+    grid-template-rows: repeat(6, minmax(0, 1fr)) auto;
     /* Slots, not content: what sits in each is --place-<content>
        (applyPanelSlots(), PANEL_SLOTS in family-hub.js) */
     grid-template-areas:
-      "big  big  big  tall tall tall top  top  top  side side side"
-      "big  big  big  tall tall tall mid  mid  mid  side side side"
-      "big  big  big  tall tall tall mid  mid  mid  side side side"
-      "b1   b1   b1   b1   b2   b2   b2   b2   b3   b3   b4   b4"
+      "big  big  big  big  big  side side side side tall tall tall"
+      "big  big  big  big  big  side side side side tall tall tall"
+      "big  big  big  big  big  side side side side tall tall tall"
+      "top  top  top  b4   b4   side side side side tall tall tall"
+      "top  top  top  b4   b4   b1   b1   b2   b2   tall tall tall"
+      "b3   b3   b3   b3   b3   b1   b1   b2   b2   tall tall tall"
       "tick tick tick tick tick tick tick tick tick tick ctrl ctrl";
     gap: var(--panel-gutter);
     background: var(--panel-gutter-bg);
     --panel-more-tabs-h: 40px;
-    --panel-spot-size: 120px;
+    --panel-spot-size: 90px;
   }
   html[data-layout="panels"] :is(.cal-column, .cal-main-row, .sidebar, #bottomStrip) { display: contents; }
   /* Cards the plan gives no panel, plus Standard-only chrome */
-  html[data-layout="panels"] :is(.sidebar, #bottomStrip) > .card:not(#weatherCard, #todoCard, #shopCard, #budgetCard, #controlCard, #yearCard, .panel-more, .carousel-on),
+  html[data-layout="panels"] :is(.sidebar, #bottomStrip) > .card:not(#weatherCard, #todoCard, #shopCard, #controlCard, #yearCard, .panel-more, .carousel-on),
   html[data-layout="panels"] #yearStrip,
   html[data-layout="panels"] .cal-card-header .cal-view-tabs { display: none; }
 
@@ -5792,16 +5794,17 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] #heroCard { background-image: var(--panel-art-hero, none); background-size: cover; background-position: center bottom; }
   html[data-layout="panels"] #heroCard.has-art { justify-content: flex-start; }
   /* The other panels' art (applyPanelArt, PANEL_ART_CARDS), on ::before
-     because ::after is the grain. Spot: a drawing in the bottom-right corner
-     of a wide panel, in a column the body leaves free, so no text runs over
-     it. The weather panel gets none: it has no spare column or row. */
+     because ::after is the grain. Spot: a drawing in the bottom-right corner,
+     in a strip the body leaves free, so no text runs over it. The weather
+     panel gets none: it has no spare room. */
   html[data-layout="panels"] .card.art-spot::before {
     content: ""; position: absolute; right: 12px; bottom: 12px; z-index: 0;
     width: var(--panel-spot-size); height: var(--panel-spot-size); pointer-events: none;
     background: var(--panel-art) center / contain no-repeat;
   }
+  /* The panels are narrow, so the body keeps a strip free along the bottom */
   /* :is(#id) for the id weight #shopCard/#todoCard .card-body already carry */
-  html[data-layout="panels"] :is(#todoCard, .card).art-spot > .card-body { padding-right: calc(var(--panel-spot-size) + 20px); }
+  html[data-layout="panels"] :is(#todoCard, .card).art-spot > .card-body { padding-bottom: calc(var(--panel-spot-size) + 16px); }
   /* Band: the last row of the "more" card, below its scrolling body, so text never sits on it */
   html[data-layout="panels"] .card.panel-more.art-band::before {
     content: ""; order: 99; flex: 0 0 22%; pointer-events: none;
@@ -5820,7 +5823,6 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] .cal-card     { grid-area: var(--place-calendar, side); background: var(--panel-fill-cal,  var(--cal-card-bg)); }
   html[data-layout="panels"] #todoCard     { grid-area: var(--place-todo, b1);       background: var(--panel-fill-todo, var(--card-bg)); }
   html[data-layout="panels"] #shopCard     { grid-area: var(--place-shopping, b2);   background: var(--panel-fill-shop, var(--card-bg)); }
-  html[data-layout="panels"] #budgetCard   { grid-area: var(--place-budget, mid);     background: var(--panel-fill-bdgt, var(--card-bg)); }
   /* View switcher: a row inside the calendar panel, under its header */
   html[data-layout="panels"] #panelTabs    { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 0 16px 8px; }
   /* Refocus as the phone's compact round ↺: the word got clipped beside the dates */
@@ -5901,11 +5903,11 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   }
 
   /* Each panel keeps its own size and scrolls inside, never the page */
-  html[data-layout="panels"] :is(#heroCard, #weatherCard, #todoCard, #shopCard, #budgetCard, .carousel-on) {
+  html[data-layout="panels"] :is(#heroCard, #weatherCard, #todoCard, #shopCard, .carousel-on) {
     min-width: 0; min-height: 0; margin: 0;
     display: flex; flex-direction: column;
   }
-  html[data-layout="panels"] :is(#weatherCard, #todoCard, #shopCard, #budgetCard, .carousel-on, #yearCard) > .card-body {
+  html[data-layout="panels"] :is(#weatherCard, #todoCard, #shopCard, .carousel-on, #yearCard) > .card-body {
     flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   }
   html[data-layout="panels"] .cal-card { min-width: 0; min-height: 0; }
@@ -5926,10 +5928,28 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .hero-date { font-size: var(--text-xl); color: var(--text); }
-  .hero-next {
-    display: flex; align-items: center; gap: 8px;
-    font-size: var(--fs-item); color: var(--muted);
+  /* The day's details in a caption box: solid fill, so it reads over the picture */
+  .hero-info {
+    align-self: flex-start; max-width: 100%;
+    display: flex; flex-direction: column; gap: 6px;
+    font-size: var(--text-lg); color: var(--text);
   }
+  /* The panel is wider than the pictures are tall, so the scene fills it and
+     the clock sits in a caption box over it, comic style */
+  html[data-layout="panels"] #heroCard.has-art .hero-info {
+    padding: 12px 18px; max-width: 60%;
+    background: var(--card-bg); border: var(--card-border-width) solid var(--card-border);
+    border-radius: var(--radius); box-shadow: var(--card-shadow);
+  }
+  html[data-layout="panels"] #heroCard.has-art .hero-time { font-size: clamp(2.5rem, 9cqi, 6rem); }
+  .hero-wx { font-weight: var(--weight-semi); text-transform: capitalize; }
+  .hero-wx:empty, .hero-facts span:empty { display: none; }
+  .hero-events { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .hero-events li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hero-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--muted); }
+  /* The Assistant reads from across the room, a size up from the sidebar card */
+  html[data-layout="panels"] #assistantCard.panel-more :is(.assistant-msg, .assistant-input) { font-size: var(--text-lg); }
+  html[data-layout="panels"] #assistantCard.panel-more .assistant-chip { font-size: var(--text-base); }
 
   /* Calendar is a narrow column: Week's days stack as rows, as on a phone */
   html[data-layout="panels"] .week-grid {
