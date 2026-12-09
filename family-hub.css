@@ -5497,6 +5497,9 @@ body.theme-comic .card-header h2.narrator-caption {
   letter-spacing: .02em; background: var(--caption-bg); color: var(--caption-ink);
   border: 2px solid var(--caption-ink); padding: 2px 8px;
   flex: 0 1 auto; margin-right: auto;
+  /* In a narrow panel the caption wraps onto a second line, like a real
+     caption box, instead of being cut off ("Meanwhile, at the fri…") */
+  min-width: 0; white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.15;
 }
 body.theme-comic .card-header h2.narrator-caption .ic { display: none; }
 body.theme-comic .cal-caption {
@@ -5772,7 +5775,7 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
       "top  top  top  b4   b4   side side side side tall tall tall"
       "top  top  top  b4   b4   b1   b1   b2   b2   tall tall tall"
       "b3   b3   b3   b3   b3   b1   b1   b2   b2   tall tall tall"
-      "tick tick tick tick tick tick tick tick tick tick ctrl ctrl";
+      "tick tick tick tick tick tick tick tick tick tick tick tick";
     gap: var(--panel-gutter);
     background: var(--panel-gutter-bg);
     --panel-more-tabs-h: 40px;
@@ -5849,7 +5852,8 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
     background: var(--card-bg); border: var(--card-border-width) solid var(--card-border);
     border-radius: var(--radius); height: 36px; align-self: center;
   }
-  html[data-layout="panels"] #panelTicker.empty { visibility: hidden; }
+  /* With nothing to scroll the row collapses, so no empty bar along the bottom */
+  html[data-layout="panels"] #panelTicker.empty { display: none; }
   .panel-ticker-track {
     display: inline-block; white-space: nowrap; padding-left: 100%;
     font-size: var(--text-sm); color: var(--text);
@@ -5891,7 +5895,16 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   }
   /* The Assistant's conversation fills the tall slot instead of its 260px cap */
   html[data-layout="panels"] #assistantCard.panel-more .assistant-messages { flex: 1; max-height: none; }
-  html[data-layout="panels"] #controlCard  { grid-area: ctrl; align-self: center; overflow: visible; }
+  /* The status/settings strip sits in the calendar's header row, right of
+     the bulb (it used to take a whole bottom row). It shares the calendar's
+     grid cell, so it is placed, not moved; the header leaves room for it. */
+  html[data-layout="panels"] #controlCard {
+    grid-area: var(--place-calendar, side); align-self: start; justify-self: end;
+    margin: var(--panel-ctrl-top, 12px) 10px 0 0; z-index: 2; overflow: visible;
+    background: none; border: 0; box-shadow: none;
+  }
+  html[data-layout="panels"] #controlCard .ctrl-header { padding: 4px 6px; gap: 8px; }
+  html[data-layout="panels"] .cal-card-header { padding-right: var(--panel-ctrl-w, 170px); }
   /* Meals: the next seven days side by side, its spot drawing at the right end */
   html[data-layout="panels"] #mealsPanel {
     grid-area: var(--place-meals, b3); display: flex; flex-direction: column;
@@ -5941,9 +5954,9 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   }
   html[data-layout="panels"] .cal-card { min-width: 0; min-height: 0; }
 
-  /* Status details open upward from the slim control strip */
+  /* Status details drop down from the strip in the calendar header */
   html[data-layout="panels"] #ctrlBody {
-    position: absolute; right: 0; bottom: calc(100% + 6px);
+    position: absolute; right: 0; top: calc(100% + 6px);
     width: min(380px, 40vw); max-height: 70vh; overflow-y: auto;
     background: var(--surface-solid); border: 1px solid var(--card-border);
     border-radius: var(--radius); box-shadow: var(--modal-shadow);
