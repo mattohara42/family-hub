@@ -295,6 +295,7 @@ let sunArcEnabled       = lsGet('fh_sunArc', true);   // sun-path arc on/off
 - `loadWeatherByCity(city)` — geocodes the city (Open-Meteo), fetches current+hourly+daily forecast + US AQI, builds the normalized `data` object, caches it
 - `geocodeCity(city)` — Open-Meteo forward geocode; parses `"City, ST"` / `"City, Country"` hints to pick the best match
 - `wmoToCondition(code)` / `wmoDescription(code)` — map WMO weather codes to OWM-style condition strings / human descriptions
+- `wxIcon(cond, night)` — the emoji for a condition (`WX_ICONS`), with 🌙 for a clear night. `night` comes from Open-Meteo's `is_day` (current and hourly, on the payload and each `hours` entry); daily outlook icons have no time of day and keep `WX_ICONS`
 - `usAqiToBucket(aqi)` — US AQI (0-500) → `{ bucket 1-5, label }` for the ticker's color + text
 - `omEpoch(isoLocal, offsetSec)` — convert an Open-Meteo location-local ISO time to a real UTC epoch
 - `addRainViewerLayer(map)` — fetches RainViewer's latest radar frame and adds it as a Leaflet tile layer (keyless)
@@ -928,7 +929,7 @@ let lastWxData    = null;  // set by renderWeatherData(); reused for the temp li
 - `wireSaverPondWake(frame)` — attaches wake listeners inside the iframe document (its pointer events never reach the hub's window listeners): `'wake'` → pointerdown/touchstart/keydown/wheel; `'play'` → keydown only, so every pointer event belongs to the pond
 - `updateSaverModeFields()` — Settings: shows the dwell row or the pond options per the selected mode
 - `advanceSaverPhoto()` — appends the next photo `<img>` (random `kb0–kb3` Ken Burns class, inline `animationDuration` = dwell + 4s), crossfades, retires the previous layer, schedules itself; no-op during night
-- `updateSaverOverlay()` — every 10s: time + date, temp (`lastWxData` + `WX_ICONS`), next event, night transitions (entering night drops photo layers + pauses cycling; exiting resumes), ±30/±20px drift
+- `updateSaverOverlay()` — every 10s: time + date, temp (`lastWxData` + `wxIcon()`), next event, night transitions (entering night drops photo layers + pauses cycling; exiting resumes), ±30/±20px drift
 - `getNextCalendarEvent()` — soonest timed event later today across enabled calendars (skips holidays + `disabledCals`), else tomorrow's first event; returns display text or null
 - `saverInNightWindow(d)` — HH:MM window test, handles midnight wrap
 - `saverActivity(e)` — global listener (`pointerdown`/`pointermove` throttled 1/s/`keydown`/`touchstart`/`wheel`): wakes if active, else re-arms; `visibilitychange` stops when hidden
