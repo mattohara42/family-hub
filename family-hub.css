@@ -6014,6 +6014,54 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
   html[data-layout="panels"] .week-event-time { display: inline; margin-right: 6px; }
 }
 
+/* ── Holiday flair (Comic + Panels, December; family-hub.js § Holiday flair) ──
+   html.holiday-flair is set by applyHolidayFlair(). The pieces are grid items
+   in .layout (#holidayFlair is display: contents), so they sit over the
+   panels by grid line and follow the clock panel when its slot changes. None
+   of them takes a tap. The garland lives in a strip the page frees at the top;
+   the ribbon runs over the clock panel's picture, right of its caption box
+   (max 60% wide); the snowflakes sit where gutters meet and reach only a
+   panel's corner padding. Accessible gets none of it, like the panel art. */
+#holidayFlair { display: none; }
+@media (min-width: 900px) and (min-height: 501px) and (orientation: landscape) {
+  html.holiday-flair[data-layout="panels"] body:not(.colorblind-mode) {
+    padding-top: var(--hf-strip, 48px);
+  }
+  html.holiday-flair[data-layout="panels"] body:not(.colorblind-mode) #holidayFlair { display: contents; }
+  #holidayFlair > * {
+    position: relative; z-index: 1; pointer-events: none;
+    background-repeat: no-repeat; background-size: contain;
+  }
+  /* One swag per 240px tile; the bows that hold it up fall on the tile edges */
+  #holidayFlair .hf-garland {
+    grid-column: 1 / -1; grid-row: 1; align-self: start;
+    height: 60px; margin-top: calc(-1 * var(--hf-strip, 48px) - 4px);
+    background: url("art/comic/holiday/garland.svg") left top / auto 60px repeat-x;
+  }
+  /* The present: a ribbon down the clock panel and a bow on its top edge */
+  #holidayFlair :is(.hf-ribbon, .hf-bow) { grid-area: var(--place-hero, big); justify-self: end; --hf-ribbon-at: 7%; }
+  #holidayFlair .hf-ribbon {
+    align-self: stretch; width: 30px; margin-right: var(--hf-ribbon-at);
+    background: url("art/comic/holiday/ribbon.svg") center top / 30px 20px repeat-y;
+  }
+  #holidayFlair .hf-bow {
+    align-self: start; width: 110px; height: 77px;
+    margin-right: calc(var(--hf-ribbon-at) + 15px - 55px); margin-top: -32px;
+    background-image: url("art/comic/holiday/bow.svg");
+  }
+  /* Snowflakes, each on a grid line crossing: top-left of the cell, then back
+     half a gutter and half its own size so it centers on the crossing */
+  #holidayFlair .hf-flake {
+    width: 46px; height: 46px; align-self: start; justify-self: start;
+    margin: calc(var(--panel-gutter, 10px) / -2) 0 0 calc(var(--panel-gutter, 10px) / -2);
+    translate: -50% -50%;
+  }
+  #holidayFlair .hf-flake-1 { grid-row: 4; grid-column: 4; rotate: 12deg;  background-image: url("art/comic/holiday/snowflake-1.svg"); }
+  #holidayFlair .hf-flake-2 { grid-row: 4; grid-column: 6; rotate: -20deg; background-image: url("art/comic/holiday/snowflake-2.svg"); }
+  #holidayFlair .hf-flake-3 { grid-row: 6; grid-column: 6; rotate: 8deg;   background-image: url("art/comic/holiday/snowflake-3.svg"); }
+  #holidayFlair .hf-flake-4 { grid-row: 5; grid-column: 8; rotate: -6deg;  background-image: url("art/comic/holiday/snowflake-1.svg"); }
+}
+
 /* ── Motion switches (Settings → Look → Motion; family-hub.js § Motion) ── */
 /* body.no-anim-<key> outranks each animation's own rule on specificity, so
    source order doesn't matter. Endless animations only — one-shot and

@@ -381,6 +381,7 @@ let layoutMode      = localStorage.getItem('fh_layoutMode') || 'auto'; // 'auto'
 let tvMode          = lsGet('fh_tvMode', false);
 let wallDisplay     = lsGet('fh_wallDisplay', false); // per-device: wall-panel type scale + deeper event fills
 let autoThemeBySun  = lsGet('fh_autoThemeSun', false); // per-device: Auto theme follows sunset/sunrise, not the OS setting
+let holidayFlair    = lsGet('fh_holidayFlair', true);  // per-device: Comic's December decorations (applyHolidayFlair)
 let sunTimes        = lsGet('fh_sunTimes', null);      // { rise, set } in minutes after local midnight, from the home weather location
 // SMS recipients are derived from family members with a phone number
 function getSmsContacts() {
@@ -13472,7 +13473,20 @@ function applyTheme(theme) {
   });
   applyThemeCaptions();
   applyPanelArt();
+  applyHolidayFlair();
 }
+
+// ── Holiday flair (Comic, December) ──
+// Garland across the top of the page, a ribbon and bow on the clock panel and
+// paper snowflakes taped in the gutters. JS only sets html.holiday-flair (Comic,
+// December, the per-device switch on); family-hub.css draws it under Panels
+// only, and not in Accessible, which gets no art either. Rechecked hourly, so
+// the wall panel takes it down on New Year's Day without a reload.
+function applyHolidayFlair() {
+  const on = holidayFlair && appTheme === 'comic' && new Date().getMonth() === 11;
+  document.documentElement.classList.toggle('holiday-flair', on);
+}
+setInterval(applyHolidayFlair, 60 * 60 * 1000);
 
 function setTheme(theme) {
   applyTheme(theme);
@@ -14375,6 +14389,7 @@ function openSettings() {
   document.getElementById('tvModeToggle').checked = tvMode;
   document.getElementById('wallDisplayToggle').checked = wallDisplay;
   document.getElementById('autoThemeSunToggle').checked = autoThemeBySun;
+  document.getElementById('holidayFlairToggle').checked = holidayFlair;
   // Easter egg category toggles
   Object.keys(EGG_CATEGORY_DEFAULTS).forEach(cat => {
     const el = document.getElementById('egg_cat_' + cat);
@@ -14523,6 +14538,11 @@ function saveSettings() {
     autoThemeBySun = !autoThemeBySun;
     localStorage.setItem('fh_autoThemeSun', JSON.stringify(autoThemeBySun));
     if (appMode === 'auto') applyAppMode('auto');
+  }
+  if (holidayFlair !== document.getElementById('holidayFlairToggle').checked) {
+    holidayFlair = !holidayFlair;
+    localStorage.setItem('fh_holidayFlair', JSON.stringify(holidayFlair));
+    applyHolidayFlair();
   }
   // Easter egg categories
   Object.keys(EGG_CATEGORY_DEFAULTS).forEach(cat => {
