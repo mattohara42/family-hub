@@ -5766,9 +5766,9 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
     /* Slots, not content: what sits in each is --place-<content>
        (applyPanelSlots(), PANEL_SLOTS in family-hub.js) */
     grid-template-areas:
-      "big  big  big  big  tall tall top  top  top  side side side"
-      "big  big  big  big  tall tall mid  mid  mid  side side side"
-      "big  big  big  big  tall tall mid  mid  mid  side side side"
+      "big  big  big  tall tall tall top  top  top  side side side"
+      "big  big  big  tall tall tall mid  mid  mid  side side side"
+      "big  big  big  tall tall tall mid  mid  mid  side side side"
       "b1   b1   b1   b1   b2   b2   b2   b2   b3   b3   b4   b4"
       "tick tick tick tick tick tick tick tick tick tick ctrl ctrl";
     gap: var(--panel-gutter);
