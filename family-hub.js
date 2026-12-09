@@ -5326,6 +5326,12 @@ const WX_ICONS = {
   Clear:'☀️', Clouds:'☁️', Mist:'🌫', Fog:'🌫', Haze:'🌫',
   Smoke:'🌫', Dust:'🌬', Sand:'🌬', Ash:'🌋', Squall:'💨', Tornado:'🌪'
 };
+// The icon for a condition, with a moon for a clear night (Open-Meteo's
+// is_day). Daily outlook icons have no time of day, so they stay as-is.
+function wxIcon(cond, night) {
+  if (night && cond === 'Clear') return '🌙';
+  return WX_ICONS[cond] || '🌡';
+}
 
 // ── Weather: multi-location ──────────────────────────────────────
 
@@ -5497,8 +5503,8 @@ async function loadWeatherByCity(city, { quiet = false } = {}) {
     const fParams = new URLSearchParams({
       latitude:  lat,
       longitude: lon,
-      current:   'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,cloud_cover,precipitation,snowfall',
-      hourly:    'temperature_2m,weather_code,precipitation_probability,visibility',
+      current:   'temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,cloud_cover,precipitation,snowfall,is_day',
+      hourly:    'temperature_2m,weather_code,precipitation_probability,visibility,is_day',
       daily:     'temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max,sunrise,sunset',
       temperature_unit:   'fahrenheit',
       wind_speed_unit:    'mph',
@@ -5552,6 +5558,7 @@ async function loadWeatherByCity(city, { quiet = false } = {}) {
     const hours = [{
       time: 'Now',
       icon: wmoToCondition(cur.weather_code),
+      night: cur.is_day === 0,
       temp: Math.round(cur.temperature_2m),
       pop:  Math.round(Hh.precipitation_probability[startIdx] ?? 0),
     }];
@@ -5561,6 +5568,7 @@ async function loadWeatherByCity(city, { quiet = false } = {}) {
       hours.push({
         time: new Date(hEpoch[i] * 1000).toLocaleTimeString([], { hour: 'numeric' }),
         icon: wmoToCondition(Hh.weather_code[i]),
+        night: Hh.is_day?.[i] === 0,
         temp: Math.round(Hh.temperature_2m[i]),
         pop:  Math.round(Hh.precipitation_probability[i] ?? 0),
       });
@@ -5611,6 +5619,7 @@ async function loadWeatherByCity(city, { quiet = false } = {}) {
       label,
       lat, lon,
       icon:          wmoToCondition(cur.weather_code),
+      night:         cur.is_day === 0,   // Open-Meteo's is_day: a clear night shows a moon
       temp:          Math.round(cur.temperature_2m),
       feels:         cur.apparent_temperature != null ? Math.round(cur.apparent_temperature) : null,
       desc:          wmoDescription(cur.weather_code),
@@ -5675,11 +5684,12 @@ function renderWeatherData(data) {
   // Animated icon
   const iconEl = document.getElementById('wIcon');
   const wrapEl = document.getElementById('wIconWrap');
-  iconEl.textContent = WX_ICONS[data.icon] || '🌡';
+  iconEl.textContent = wxIcon(data.icon, data.night);
   const animClass = { Clear:'wx-anim-sunny', Rain:'wx-anim-rain', Drizzle:'wx-anim-rain',
                       Thunderstorm:'wx-anim-storm', Snow:'wx-anim-snow', Clouds:'wx-anim-clouds',
                       Mist:'wx-anim-clouds', Fog:'wx-anim-clouds', Haze:'wx-anim-clouds' };
-  wrapEl.className = 'wx-icon-wrap ' + (animClass[data.icon] || '');
+  // the turning-sun animation doesn't suit the moon
+  wrapEl.className = 'wx-icon-wrap ' + (data.night && data.icon === 'Clear' ? '' : (animClass[data.icon] || ''));
 
   const tempEl = document.getElementById('wTemp');
   tempEl.textContent = data.temp + '°F';
@@ -5810,7 +5820,7 @@ function renderWeatherData(data) {
       timeEl.textContent = h.time;
       const iconEl = document.createElement('span');
       iconEl.className = 'wx-hour-icon';
-      iconEl.textContent = WX_ICONS[h.icon] || '🌡';
+      iconEl.textContent = wxIcon(h.icon, h.night);
       const tempEl = document.createElement('span');
       tempEl.className = 'wx-hour-temp';
       tempEl.textContent = h.temp + '°';
@@ -15341,7 +15351,7 @@ function updateSaverOverlay() {
   // Ambient info: current temp + next calendar event (hidden during night)
   const infoEl = document.getElementById('saverInfo');
   if (saverInfo && !night) {
-    const wx  = lastWxData ? `${WX_ICONS[lastWxData.icon] || '🌡'} ${lastWxData.temp}°` : '';
+    const wx  = lastWxData ? `${wxIcon(lastWxData.icon, lastWxData.night)} ${lastWxData.temp}°` : '';
     const nxt = getNextCalendarEvent() || '';
     document.getElementById('saverInfoWx').textContent    = wx;
     document.getElementById('saverInfoEvent').textContent = nxt;
