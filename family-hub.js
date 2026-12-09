@@ -304,7 +304,7 @@ const THEMES = [
 const THEME_CAPTIONS = {
   comic: {
     todoCard:    'Our heroes must…',
-    shopCard:    'Meanwhile, at the fridge…',
+    shopCard:    'At the fridge…',
     mealsPanel:  'Later, in the kitchen…',
     dadjokeCard: 'Dad says…',
     budgetCard:  'The treasury',
@@ -5049,7 +5049,9 @@ function renderYearCard() {
   const grid = document.createElement('div');
   grid.className = 'year-card-grid';
 
-  for (let offset = 0; offset < 2; offset++) {
+  // Two months in the sidebar card; the whole year in the Panels drawer
+  const months = panelsActive() ? 12 : 2;
+  for (let offset = 0; offset < months; offset++) {
     const ref  = new Date(yearCardDate.getFullYear(), yearCardDate.getMonth() + offset, 1);
     const year = ref.getFullYear();
     const m    = ref.getMonth();
@@ -13609,6 +13611,7 @@ const PANEL_SLOTS = [
   { id: 'big',  label: 'Large, top left' },
   { id: 'top',  label: 'Under the large, left' },
   { id: 'b4',   label: 'Under the large, right' },
+  { id: 'b5',   label: 'Under that, small' },
   { id: 'b3',   label: 'Bottom left (wide)' },
   { id: 'side', label: 'Center column' },
   { id: 'b1',   label: 'Under the center, left' },
@@ -13624,10 +13627,11 @@ const PANEL_CONTENTS = [
   { id: 'todo',     label: 'To-Do' },
   { id: 'shopping', label: 'Shopping' },
   { id: 'meals',    label: 'Meals' },
+  { id: 'countdown', label: 'Countdowns' },
 ];
 // Budget has no panel (2026-12-09: Matt chose Meals over a short Budget strip)
 const PANEL_SLOT_DEFAULTS = { big: 'hero', tall: 'more', top: 'weather', side: 'calendar',
-  b1: 'todo', b2: 'shopping', b3: 'meals', b4: 'small' };
+  b1: 'todo', b2: 'shopping', b3: 'meals', b4: 'small', b5: 'countdown' };
 // A saved map must place every content exactly once, or it's ignored.
 function loadPanelSlots() {
   const saved = lsGet('fh_panelSlots', null);
@@ -13742,6 +13746,7 @@ function toggleYearDrawer(open) {
   document.documentElement.classList.toggle('year-drawer-open', want);
   document.getElementById('panelYearBtn')?.setAttribute('aria-expanded', String(want));
   document.getElementById('panelYearBtn')?.classList.toggle('active', want);
+  if (want) renderYearCard();   // twelve months under Panels, two in Standard
 }
 document.addEventListener('pointerdown', e => {
   if (!document.documentElement.classList.contains('year-drawer-open')) return;
@@ -13770,7 +13775,7 @@ const PANEL_ART_CARDS = {
   mealsPanel: ['spot-meals', 'spot'],
   quoteCard: ['faded-quote', 'faded'], dadjokeCard: ['faded-joke', 'faded'], wotdCard: ['faded-wotd', 'faded'],
   assistantCard: ['band-more', 'band'], haCard: ['band-more', 'band'],
-  choreCard: ['band-more', 'band'], countdownCard: ['band-more', 'band'],
+  choreCard: ['band-more', 'band'],
 };
 
 async function loadPanelArt() {
@@ -13827,10 +13832,12 @@ function applyPanelArt() {
 
 // ── More panel (Panels only) ──
 // Cards you tap (PANEL_MORE_CARDS) share the "more" slot (beside the hero
-// by default), one at a time, picked by icon tabs in #panelMoreTabs.
+// by default), one at a time, picked by labeled tabs in #panelMoreTabs.
 // Only cards the device shows (Widget Layout) get a tab. The chosen card gets
 // .panel-more, which family-hub.css places in the slot; nothing is reparented.
-const PANEL_MORE_CARDS = ['assistantCard', 'haCard', 'choreCard', 'countdownCard'];
+// Countdowns left these for a small panel of its own (2026-12-09: a near-empty
+// full-height column)
+const PANEL_MORE_CARDS = ['assistantCard', 'haCard', 'choreCard'];
 let panelMoreCard = localStorage.getItem('fh_panelMore') || '';
 
 function renderPanelMoreTabs() {
@@ -13860,7 +13867,7 @@ function renderPanelMoreTabs() {
     const ic = h2?.querySelector('use')?.getAttribute('href')?.replace('#i-', '') || 'layout-grid';
     return `<button type="button" class="cal-view-tab${el === current ? ' active' : ''}" ` +
       `onclick="setPanelMoreCard('${el.id}')" title="${label}" aria-label="${label}" ` +
-      `aria-pressed="${el === current}">${icon(ic)}</button>`;
+      `aria-pressed="${el === current}">${icon(ic, true)}${label}</button>`;
   }).join('');
 }
 
