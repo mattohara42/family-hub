@@ -24,6 +24,10 @@ const results = [];
 
 localStorage.setItem('fh_appLayout', 'panels');
 localStorage.setItem('fh_theme', 'comic');
+// ?city=Town,State sets the weather location without typing (the panel's
+// on-screen keyboard may not come up in a second browser)
+const CITY = new URLSearchParams(location.search).get('city');
+if (CITY) localStorage.setItem('fh_wlocations', JSON.stringify([CITY]));
 frame.src = '/family-hub.html';
 
 // ?review: no timing run; buttons switch day/night and the weather condition
@@ -44,7 +48,7 @@ function showReview() {
     b.type = 'button'; b.textContent = label; b.onclick = fn;
     return b;
   };
-  out.innerHTML = '<div><b>Art review.</b> No weather? Type your town in the weather panel first.</div>';
+  out.innerHTML = '<div><b>Art review.</b> No weather? Add ?city=YourTown to this page's address.</div>';
   const row1 = document.createElement('div'), row2 = document.createElement('div');
   row1.append(btn('Day', () => win.applyAppMode('light')), ' ', btn('Night', () => win.applyAppMode('dark')));
   conds.forEach(c => row2.append(btn(c === 'Thunderstorm' ? 'Storm' : c, () => win.setPanelArtWeather(c)), ' '));
