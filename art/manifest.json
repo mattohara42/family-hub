@@ -48,6 +48,10 @@
       "day": "art/comic/faded-quote-day.webp",
       "night": "art/comic/faded-quote-night.webp"
     },
+    "faded-quote-december": {
+      "day": "art/comic/faded-quote-december-day.webp",
+      "night": "art/comic/faded-quote-december-night.webp"
+    },
     "faded-joke": {
       "day": "art/comic/faded-joke-day.webp",
       "night": "art/comic/faded-joke-night.webp"
