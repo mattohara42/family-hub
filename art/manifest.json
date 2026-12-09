@@ -45,16 +45,16 @@
       "night": "art/comic/band-more-night.webp"
     },
     "faded-quote": {
-      "day": "art/comic/weather-clouds-day.webp",
-      "night": "art/comic/weather-clouds-night.webp"
+      "day": "art/comic/faded-quote-day.webp",
+      "night": "art/comic/faded-quote-night.webp"
     },
     "faded-joke": {
-      "day": "art/comic/weather-clear-day.webp",
-      "night": "art/comic/weather-clear-night.webp"
+      "day": "art/comic/faded-joke-day.webp",
+      "night": "art/comic/faded-joke-night.webp"
     },
     "faded-wotd": {
-      "day": "art/comic/weather-fog-day.webp",
-      "night": "art/comic/weather-fog-night.webp"
+      "day": "art/comic/faded-wotd-day.webp",
+      "night": "art/comic/faded-wotd-night.webp"
     },
     "spot-meals": {
       "day": "art/comic/spot-meals.webp",
