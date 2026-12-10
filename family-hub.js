@@ -8776,7 +8776,7 @@ function renderDadJokeLoading() {
 
 function renderDadJoke(joke) {
   document.getElementById('dadjokeBody').innerHTML =
-    `<div style="font-size:.88rem;line-height:1.6;color:var(--text)">${esc(joke)}</div>`;
+    `<div class="dadjoke-text">${esc(joke)}</div>`;
 }
 
 function refreshDadJoke() {
