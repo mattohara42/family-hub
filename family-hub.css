@@ -3440,6 +3440,9 @@ body.colorblind-mode .year-card-week-row.today-week {
 }
 .countdown-days strong { font-size: 1.15em; }
 
+/* ── Dad Joke ── */
+.dadjoke-text { font-size: .88rem; line-height: 1.6; color: var(--text); }
+
 /* ── Easter eggs ── */
 .modal-tab[data-tab="eggs"] { display: none; }
 body.eggs-unlocked .modal-tab[data-tab="eggs"] { display: inline-flex; }
@@ -5852,6 +5855,14 @@ html.osk-open .modal-overlay { bottom: var(--osk-h, 0px); }
     display: flex; flex-direction: column; background: var(--panel-fill-cd, var(--card-bg));
   }
   html[data-layout="panels"] #countdownCard > .card-body { flex: 1; min-height: 0; overflow-y: auto; }
+  /* A panel of its own has room for bigger type than the sidebar list */
+  html[data-layout="panels"] #countdownCard .countdown-label { font-size: var(--text-base); }
+  html[data-layout="panels"] #countdownCard .countdown-days  { font-size: var(--text-md); }
+  html[data-layout="panels"] #countdownCard .countdown-item { padding: 4px 0; line-height: 1.25; }
+  /* A joke runs to three or four lines where a quote or word is one or two,
+     so it scales up less or it outgrows the panel */
+  html[data-layout="panels"] #dadjokeCard.carousel-on > .card-body { zoom: 1.05; }
+  html[data-layout="panels"] #dadjokeCard .dadjoke-text { line-height: 1.4; }
   html[data-layout="panels"] #panelCarouselDots {
     grid-area: var(--place-small, b4); align-self: end; justify-self: center;
     display: flex; gap: 8px; padding: 0 0 10px; z-index: 2;
