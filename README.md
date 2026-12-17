@@ -67,6 +67,12 @@ If none resolve — or there's no network — the pond simply runs on the day/ni
 
 A host page that already has the weather can hand it over instead: call `setPondWeather({cloud, precip, snow, wind, temp})` on the pond's window (cloud %, precip mm, snow cm, wind km/h, temp °C) and the pond stops fetching its own. Add `?wx=hub` to the URL to skip its first fetch as well. Family Hub does this when the pond runs as its screensaver.
 
+## Lite mode (Raspberry Pi 3)
+
+On a Pi 3 the drawing used up the CPU and the audio thread starved, so short, quiet notes dropped out. Lite mode draws the pond at half resolution and lets the screen stretch it back up, so there are a quarter of the pixels to fill. It also lightens the audio. A cheap echo replaces the convolution reverb, the open flowers run one drone oscillator each instead of two, the overall level is a little higher, and Tone uses its biggest buffer.
+
+It switches on by itself on a 1GB ARM board, which is how a Pi 3 looks to the browser, so a Pi 5 gets the full pond. Force it with `?lite=1` or turn it off with `?lite=0`. The settings are in `LITE_CFG`.
+
 ## Status
 
 **v1.0.0** — the first tagged release, covering everything below. The pond is complete and playable; the deferred items are polish, not missing pieces.

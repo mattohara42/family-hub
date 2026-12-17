@@ -39,6 +39,21 @@
 const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
 let W=0, H=0, DPR=1;
+/* ---------- lite profile (for a Raspberry Pi 3) ----------
+   On a Pi 3 the drawing uses up the CPU and the audio thread starves, so short,
+   quiet notes drop out. Lite draws the pond at half resolution (the screen
+   stretches it back up) and gives the audio a much lighter chain. ?lite=1 or
+   ?lite=0 forces it; otherwise it switches on by itself on a 1GB ARM board,
+   which is how a Pi 3 shows up to the browser.                              */
+const LITE=(()=>{ const v=new URLSearchParams(location.search).get('lite');
+  if(v==='1') return true; if(v==='0') return false;
+  const arm=/arm|aarch64/i.test(navigator.userAgent+' '+(navigator.platform||''));
+  return arm && (navigator.deviceMemory||8)<=1; })();
+const LITE_CFG={
+  renderScale: 0.5,   // fraction of full resolution the pond is drawn at
+  busGain:     1.6,   // louder overall (vs 0.9); the limiter still catches peaks
+  echo: {delayTime:0.27, feedback:0.28, wet:0.22},   // cheap stand-in for the reverb
+};
 // offscreen caches: anything that doesn't move is painted once and stamped
 // back with a single drawImage each frame (see the drawing helpers)
 let rockLayers=[], shoreLayer=null, iceLayer=null, blobSprite=null;
@@ -50,6 +65,7 @@ function offscreen(w,h){
 }
 function resize(){
   DPR = Math.min(window.devicePixelRatio||1, 1.5);   // softer on retina, far cheaper to fill
+  if(LITE) DPR*=LITE_CFG.renderScale;                 // a quarter of the pixels to fill
   W = window.innerWidth; H = window.innerHeight;
   cv.width = W*DPR; cv.height = H*DPR;
   ctx.setTransform(DPR,0,0,DPR,0,0);
@@ -89,12 +105,15 @@ const TRILL=['D6','E6','F#6','A6','B6'];
 async function initAudio(){
   if(audioReady) return;
   audioReady=true;
-  Tone.setContext(new Tone.Context({latencyHint:'balanced'}));   // bigger buffer, fewer dropouts on a slow CPU
+  // bigger buffer, fewer dropouts on a slow CPU; lite takes the biggest and schedules further ahead
+  Tone.setContext(new Tone.Context(LITE ? {latencyHint:'playback', lookAhead:0.2} : {latencyHint:'balanced'}));
   await Tone.start();
 
   const limiter=new Tone.Limiter(-3).toDestination();
-  const verb=new Tone.Reverb({decay:4, wet:0.4}).connect(limiter);
-  const bus=new Tone.Gain(0.9).connect(verb);
+  // the 4s convolution reverb is one of the dearest things Web Audio does; lite uses an echo
+  const verb=LITE ? new Tone.FeedbackDelay(LITE_CFG.echo).connect(limiter)
+                  : new Tone.Reverb({decay:4, wet:0.4}).connect(limiter);
+  const bus=new Tone.Gain(LITE ? LITE_CFG.busGain : 0.9).connect(verb);
 
   fishSynth=new Tone.PolySynth(Tone.FMSynth,{
     harmonicity:8, modulationIndex:3,
@@ -143,9 +162,11 @@ async function initAudio(){
     if(!p.flower) continue;
     const g=new Tone.Gain(p.flower.open?0.1:0).connect(bus);
     new Tone.Oscillator(p.flower.drone,'sine').start().connect(g);
-    const shimmer=new Tone.Oscillator(p.flower.drone,'triangle').start();
-    shimmer.detune.value=6;
-    shimmer.connect(new Tone.Gain(0.35).connect(g));
+    if(!LITE){   // lite skips the detuned shimmer: half the always-running oscillators
+      const shimmer=new Tone.Oscillator(p.flower.drone,'triangle').start();
+      shimmer.detune.value=6;
+      shimmer.connect(new Tone.Gain(0.35).connect(g));
+    }
     p.flower.gain=g;
   }
 }
