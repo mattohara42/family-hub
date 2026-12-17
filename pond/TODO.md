@@ -26,6 +26,16 @@ Any deletion is reversible: `git push origin <sha>:refs/heads/<branch>`.
 Enabling **Settings → General → "Automatically delete head branches"** stops
 these accumulating.
 
+## Lite mode: check it on the Pi (added 2026-12-16)
+
+Lite mode should switch on by itself on the Pi 3B+ panel (1GB ARM). The hub
+vendors `pond/` as a subtree, so it only reaches the panel after
+`git subtree pull --prefix=pond https://github.com/mattohara42/pond-chimes main --squash`
+in family-hub. Then check two things on the panel: does the pond feel smoother,
+and can you hear taps and idle notes? If it's still silent, the hub's
+SCREENSAVER_BACKLOG.md lists the next suspects (bigger PipeWire quantum).
+If lite doesn't turn on by itself, the detection guess is wrong: use `?lite=1`.
+
 ## Notes
 
 - **Matt's birthday message already exists.** On June 8 the narwhal breaches and

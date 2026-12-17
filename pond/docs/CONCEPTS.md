@@ -98,3 +98,8 @@ Everything stays pentatonic/key-locked, so any combination of taps sounds intent
 1. Extract a tiny shared audio core after Grid Sings, or copy-paste per project? (Lean copy-paste — simplest thing, three small projects don't justify a library yet.)
 2. Naming — working titles only. Candidates can accumulate here.
 3. Kiosk rotation: does Fully Kiosk cycle between these + Family Hub, or is each a manually chosen URL? Decide once two of them exist.
+
+## Lite mode (2026-12-16)
+
+On the Pi 3B+ wall panel the pond ran slowly and its sound dropped out. Lite mode (README) draws at half resolution and swaps the 4s reverb for a short echo, so on that panel the pond sounds drier than the design here. Voices, scale and behaviour are unchanged.
+
