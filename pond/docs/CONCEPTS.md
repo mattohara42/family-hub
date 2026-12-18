@@ -101,5 +101,5 @@ Everything stays pentatonic/key-locked, so any combination of taps sounds intent
 
 ## Lite mode (2026-12-16)
 
-On the Pi 3B+ wall panel the pond ran slowly and its sound dropped out. Lite mode (README) draws at half resolution and swaps the 4s reverb for a short echo, so on that panel the pond sounds drier than the design here. Voices, scale and behaviour are unchanged.
+On the Pi 3B+ wall panel the pond ran slowly and its sound dropped out. Lite mode (README) swaps the 4s reverb for a short echo, so on that panel the pond sounds drier than the design here. Voices, scale and behaviour are unchanged.
 

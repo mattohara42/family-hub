@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **State** | active |
-| **Updated** | 2026-12-16 |
-| **Last change** | Added lite mode for the Pi 3: half-resolution drawing and a lighter audio chain, on by itself on 1GB ARM boards. |
-| **Blocked on Matt** | Pull the pond into family-hub, then check on the Pi 3B+ panel whether it runs smoother and whether sound now plays. |
-| **Next** | Tune lite from what the panel shows, or chase the next sound suspect (PipeWire buffer) if it is still silent. |
+| **Updated** | 2026-12-18 |
+| **Last change** | Lite mode no longer draws at half resolution (stretching it to full screen made the Pi 3 slower and jerkier); it keeps the lighter audio chain. |
+| **Blocked on Matt** | Merge this fix and the family-hub pull, then check on the Pi 3B+ panel that the pond is back to its old speed, and whether sound plays. |
+| **Next** | If still slower than the Dec 9 pond, test `?lite=0` and drop lite entirely; if silent, the bigger PipeWire buffer is next. |
 | **Links** | none recorded (Netlify builds PR previews) |
