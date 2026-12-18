@@ -40,17 +40,17 @@ const cv = document.getElementById('c');
 const ctx = cv.getContext('2d');
 let W=0, H=0, DPR=1;
 /* ---------- lite profile (for a Raspberry Pi 3) ----------
-   On a Pi 3 the drawing uses up the CPU and the audio thread starves, so short,
-   quiet notes drop out. Lite draws the pond at half resolution (the screen
-   stretches it back up) and gives the audio a much lighter chain. ?lite=1 or
-   ?lite=0 forces it; otherwise it switches on by itself on a 1GB ARM board,
-   which is how a Pi 3 shows up to the browser.                              */
+   On a Pi 3 the audio thread starves, so short, quiet notes drop out. Lite gives
+   the audio a much lighter chain. It draws at full resolution: a half-size
+   canvas had to be stretched to full screen every frame, and on the Pi 3 (no
+   GPU compositing) that stretch cost more than the smaller canvas saved, so the
+   pond ran slower and jerkier. ?lite=1 or ?lite=0 forces it; otherwise it
+   switches on by itself on a 1GB ARM board, which is how a Pi 3 shows up.   */
 const LITE=(()=>{ const v=new URLSearchParams(location.search).get('lite');
   if(v==='1') return true; if(v==='0') return false;
   const arm=/arm|aarch64/i.test(navigator.userAgent+' '+(navigator.platform||''));
   return arm && (navigator.deviceMemory||8)<=1; })();
 const LITE_CFG={
-  renderScale: 0.5,   // fraction of full resolution the pond is drawn at
   busGain:     1.6,   // louder overall (vs 0.9); the limiter still catches peaks
   echo: {delayTime:0.27, feedback:0.28, wet:0.22},   // cheap stand-in for the reverb
 };
@@ -65,7 +65,6 @@ function offscreen(w,h){
 }
 function resize(){
   DPR = Math.min(window.devicePixelRatio||1, 1.5);   // softer on retina, far cheaper to fill
-  if(LITE) DPR*=LITE_CFG.renderScale;                 // a quarter of the pixels to fill
   W = window.innerWidth; H = window.innerHeight;
   cv.width = W*DPR; cv.height = H*DPR;
   ctx.setTransform(DPR,0,0,DPR,0,0);

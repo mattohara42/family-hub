@@ -76,8 +76,12 @@ screenshots. Time the mean `requestAnimationFrame` interval over ~40 frames;
 once it's under 33ms you're measuring the cap, not the draw cost.
 - Idle events fire constantly (fish every 4–9s, croaks, dragonfly dips) —
   splice `__triggers` before each step or taps drown in ambient noise.
-- **Lite mode** (`?lite=1`, on by itself on 1GB ARM) draws at half resolution
-  and changes the audio chain: `Tone.FeedbackDelay` instead of `Tone.Reverb`,
+- **Lite mode** (`?lite=1`, on by itself on 1GB ARM) changes only the audio
+  chain: `Tone.FeedbackDelay` instead of `Tone.Reverb`,
   `latencyHint:'playback'`, one drone oscillator per open flower. Voices still
   go through `PolySynth.triggerAttackRelease`, so the wrap above works the same.
-  Check canvas `width` is half the window to confirm it's on.
+  After the first tap, `Tone.getContext().lookAhead === 0.2` confirms it's on.
+  It drew at half resolution until 2026-12-18. That measured faster here but
+  ran slower on the Pi, where the compositor stretched the canvas in software.
+  rAF timing only sees the page's own work, not compositing, so don't trust a
+  headless win that changes canvas size versus CSS size.

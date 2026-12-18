@@ -69,9 +69,11 @@ A host page that already has the weather can hand it over instead: call `setPond
 
 ## Lite mode (Raspberry Pi 3)
 
-On a Pi 3 the drawing used up the CPU and the audio thread starved, so short, quiet notes dropped out. Lite mode draws the pond at half resolution and lets the screen stretch it back up, so there are a quarter of the pixels to fill. It also lightens the audio. A cheap echo replaces the convolution reverb, the open flowers run one drone oscillator each instead of two, the overall level is a little higher, and Tone uses its biggest buffer.
+On a Pi 3 the audio thread starved, so short, quiet notes dropped out. Lite mode lightens the audio. A cheap echo replaces the convolution reverb, the open flowers run one drone oscillator each instead of two, the overall level is a little higher, and Tone uses its biggest buffer.
 
 It switches on by itself on a 1GB ARM board, which is how a Pi 3 looks to the browser, so a Pi 5 gets the full pond. Force it with `?lite=1` or turn it off with `?lite=0`. The settings are in `LITE_CFG`.
+
+Lite used to draw the pond at half resolution too. On the Pi 3 the browser then stretched that half-size picture to full screen on every frame without the GPU, which cost more than it saved, so the pond ran slower and jerkier. Lite now draws at full resolution like the normal pond.
 
 ## Status
 
