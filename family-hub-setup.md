@@ -465,6 +465,22 @@ On the wall panel (and again on any phone you've put on the tailnet, since the t
 Only the entities you list here ever appear in the widget. Lights, switches and fans get a
 toggle, locks get lock/unlock, everything else displays read-only.
 
+**The full-screen Home view.** The card is small, so Home Assistant also has a page of its
+own. Open it with the **Home** button at the top of the calendar, the expand button on the
+Home card, or by dragging the thin handle on the screen's right edge to the left (a tap on
+the handle works too). Go back with **‹ Hub**, a swipe to the right, or Escape. It goes back
+to the Hub by itself after five minutes with nobody touching the screen.
+
+The view lists the house on its own, by kind: thermostats (−/+ and mode buttons), cameras
+(tap one for a bigger picture), locks, lights and fans, TVs and speakers, shades and garage
+doors. The entities you added above sit pinned at the top, and that's the only place
+sensors show up, so pin things like the washer's time remaining there. Tap **Edit** in the
+view to hide anything you don't want on the wall. Unlocking a door takes two taps, so a
+stray hand can't open it.
+
+Some Nest cameras and doorbells (the battery ones) only stream live video, and Home
+Assistant has no still picture for them. Their tile says so instead of showing a snapshot.
+
 > **The token is stored on that device only** and is never synced to Firebase. That means
 > pasting it once per device, and it means a lost phone costs you one revocable token
 > instead of access to your house.
