@@ -8706,6 +8706,7 @@ let _haLiveRender = null;
 let _haAllOffArmed = false;
 let _haAllOffTimer = null;
 let _haRoomCtx = '';
+let _haRoomColors = null;
 let _haPlan = null;     // the last room layout: { plan, rooms }, for the sheet and room actions
 let _haSheet = null;    // what the sheet shows: { kind: 'room', id } | { kind: 'list', list } | { kind: 'entity', id }
 let _haCamAt = 0;       // when camera stills were last fetched
@@ -9226,6 +9227,7 @@ function renderHaView() {
     const rooms = plan.floors.flatMap(f => f.rooms);
     if (plan.loose.length) rooms.push({ id: HA_LOOSE_ROOM, name: 'No room yet', ids: plan.loose, scenes: [] });
     _haPlan = { plan, rooms };
+    _haRoomColors = haRoomColors(rooms);
     body.classList.add('is-compact');
     parts.push(haHeroHtml(plan, rooms, byName));
     parts.push(rooms.length
@@ -9356,7 +9358,7 @@ function haRoomTile(room) {
   const pills = lights.map(id => {
     const st = haAll[id];
     const isOn = st.state === 'on';
-    const rgb = isOn && haLightRgb(st);
+    const rgb = isOn && haLightColor(st);
     const dot = rgb ? ` style="--pill-dot: rgb(${rgb.join(' ')})"` : '';
     return `<button class="ha-lpill${isOn ? ' on' : ''}" data-act="toggle" data-eid="${esc(id)}"${dot} aria-pressed="${isOn}">${esc(loose ? haEntityName(id) : haShortName(haEntityName(id), room.name))}</button>`;
   }).join('');
@@ -9364,7 +9366,9 @@ function haRoomTile(room) {
   const power = lights.length
     ? `<button class="ha-rtile-power${on ? ' on' : ''}" data-act="roomall" data-svc="${on ? 'turn_off' : 'turn_on'}" aria-label="${on ? 'Turn off' : 'Turn on'} the lights in ${esc(room.name)}">${icon('lightbulb')}</button>` : '';
   const glow = on ? haRoomGlow(lights, haAll) : '';
-  const style = [glow && `--room-glow: rgb(${glow})`, lights.length && `--room-on: ${(on / lights.length).toFixed(2)}`].filter(Boolean).join('; ');
+  const color = (_haRoomColors && _haRoomColors[room.id]) || '';
+  const style = [color && `--room: ${color}; --room-ink: ${readableTextOn(color)}`, glow && `--room-glow: rgb(${glow})`,
+    lights.length && `--room-on: ${(on / lights.length).toFixed(2)}`].filter(Boolean).join('; ');
   const span = haRoomSpan(room);
   return `<div class="ha-rtile${on ? ' has-on' : ''}${loose ? ' is-loose' : ''}${span > 1 ? ' is-wide' : ''}" data-area="${esc(room.id)}" data-span="${span}" data-act="room" role="button" tabindex="0"${style ? ` style="${style}"` : ''}>
     <div class="ha-rtile-top">
@@ -9420,23 +9424,43 @@ function haFitRooms() {
 
 // ── Hero band: lights summary, thermostat cards, status chips ──
 
+// [name pattern, Lucide icon, kind]. The kind picks the room's color family.
 const HA_ROOM_ICONS = [
-  [/kitchen|dining|pantry/i, 'utensils'],
-  [/living|lounge|sitting/i, 'sofa'],
-  [/family|den|media|theater|tv/i, 'tv'],
-  [/bath|powder|toilet/i, 'bath'],
-  [/play/i, 'blocks'],
-  [/gym|exercise|workout/i, 'dumbbell'],
-  [/laundry|utility/i, 'washing-machine'],
-  [/kid|boy|girl|nursery|child|['’]s room/i, 'toy-brick'],
-  [/bed|master|guest/i, 'bed-double'],
-  [/garage|carport|driveway/i, 'car'],
-  [/hall|stair|entry|foyer|landing|mudroom/i, 'door-open'],
-  [/sun ?room|conservatory/i, 'sun-medium'],
-  [/office|study|desk/i, 'lamp-desk'],
-  [/front/i, 'fence'],
-  [/yard|garden|deck|patio|porch|outside|lawn|pool/i, 'trees'],
+  [/kitchen|dining|pantry/i, 'utensils', 'kitchen'],
+  [/living|lounge|sitting/i, 'sofa', 'living'],
+  [/family|den|media|theater|tv/i, 'tv', 'living'],
+  [/bath|powder|toilet/i, 'bath', 'bath'],
+  [/play/i, 'blocks', 'play'],
+  [/gym|exercise|workout/i, 'dumbbell', 'gym'],
+  [/laundry|utility/i, 'washing-machine', 'bath'],
+  [/kid|boy|girl|nursery|child|['’]s room/i, 'toy-brick', 'kids'],
+  [/bed|master|guest/i, 'bed-double', 'bed'],
+  [/garage|carport|driveway/i, 'car', 'garage'],
+  [/hall|stair|entry|foyer|landing|mudroom/i, 'door-open', 'hall'],
+  [/sun ?room|conservatory/i, 'sun-medium', 'sun'],
+  [/office|study|desk/i, 'lamp-desk', 'office'],
+  [/front/i, 'fence', 'outside'],
+  [/yard|garden|deck|patio|porch|outside|lawn|pool/i, 'trees', 'outside'],
 ];
+
+// Each kind of room draws its color from its own family of swatches (all from
+// COLOR_SWATCHES, so white reads on them), so a house of warm-white bulbs
+// still gets a varied panel: bedrooms in blues, outdoors in greens and so on.
+const HA_ROOM_HUES = {
+  kitchen: ['#D9692A', '#A27F11'],
+  living:  ['#D14836', '#C2477F', '#D9692A'],
+  bed:     ['#5B4FC4', '#3F5FBF'],
+  kids:    ['#8E44AD', '#357BB8', '#C2477F', '#8A6FCF'],
+  bath:    ['#1F8A8A', '#357BB8', '#5E8C61'],
+  play:    ['#357BB8', '#8A6FCF'],
+  gym:     ['#D14836', '#1F8A8A'],
+  garage:  ['#616A75', '#3F5FBF'],
+  hall:    ['#A27F11', '#9C8A5A', '#8B5A3C'],
+  sun:     ['#A27F11', '#D9692A'],
+  office:  ['#3F5FBF', '#5B4FC4'],
+  outside: ['#2E8B57', '#5E8C61', '#7C8A2E'],
+  other:   ['#1F8A8A', '#8A6FCF', '#357BB8', '#2E8B57', '#C2477F', '#D9692A', '#5B4FC4', '#7C8A2E', '#8B5A3C', '#3F5FBF', '#A27F11', '#D14836', '#9C8A5A', '#5E8C61', '#8E44AD', '#616A75'],
+};
 
 /** The Lucide icon for a room, from its name. */
 function haRoomIcon(name) {
@@ -9445,20 +9469,19 @@ function haRoomIcon(name) {
 }
 
 /**
- * A light's color as [r, g, b], from rgb_color, else its color temperature,
- * else null (a plain dimmable bulb: the caller uses the theme's warm accent).
+ * A color for each room ({ id: hex }), from its kind's family, taking the
+ * first one the house hasn't used yet so two bedrooms don't match.
  */
-function haLightRgb(st) {
-  const a = (st && st.attributes) || {};
-  if (Array.isArray(a.rgb_color) && a.rgb_color.length === 3) return a.rgb_color.map(Number);
-  const k = Number(a.color_temp_kelvin) || (Number(a.color_temp) ? 1e6 / Number(a.color_temp) : 0);
-  if (!k) return null;
-  // Tanner Helland's blackbody fit, good enough for a glow.
-  const t = k / 100;
-  const r = t <= 66 ? 255 : 329.7 * Math.pow(t - 60, -0.1332);
-  const g = t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * Math.pow(t - 60, -0.0755);
-  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04;
-  return [r, g, b].map(v => Math.round(Math.max(0, Math.min(255, v))));
+function haRoomColors(rooms) {
+  const used = new Set(), out = {};
+  rooms.forEach(r => {
+    const hit = HA_ROOM_ICONS.find(([re]) => re.test(String(r.name || '')));
+    const family = HA_ROOM_HUES[hit ? hit[2] : 'other'];
+    const pick = family.find(c => !used.has(c)) || HA_ROOM_HUES.other.find(c => !used.has(c)) || family[0];
+    used.add(pick);
+    out[r.id] = pick;
+  });
+  return out;
 }
 
 /**
@@ -9470,12 +9493,29 @@ function haRoomGlow(ids, states) {
   ids.forEach(id => {
     const st = states[id];
     if (!st || st.state !== 'on') return;
-    const rgb = haLightRgb(st);
+    const rgb = haLightColor(st);
     if (!rgb) return;
     const weight = Math.max(0.15, (Number(st.attributes && st.attributes.brightness) || 255) / 255);
     r += rgb[0] * weight; g += rgb[1] * weight; b += rgb[2] * weight; w += weight;
   });
   return w ? [r, g, b].map(v => Math.round(v / w)).join(' ') : '';
+}
+
+/** True for a light set to a real color, false for white or warm white. */
+function haIsColored(rgb) {
+  const max = Math.max(...rgb), min = Math.min(...rgb);
+  return max > 0 && (max - min) / max > 0.35;
+}
+
+/**
+ * A light's color as [r, g, b] only when it's in a color mode (not white or
+ * a color temperature) and the color is a real one; else null.
+ */
+function haLightColor(st) {
+  const a = (st && st.attributes) || {};
+  if (!['rgb', 'rgbw', 'rgbww', 'hs', 'xy'].includes(a.color_mode)) return null;
+  const rgb = Array.isArray(a.rgb_color) && a.rgb_color.length === 3 ? a.rgb_color.map(Number) : null;
+  return rgb && haIsColored(rgb) ? rgb : null;
 }
 
 function haHeroHtml(plan, rooms, byName) {

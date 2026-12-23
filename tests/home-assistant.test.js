@@ -471,3 +471,77 @@ test("haApplianceChips: an appliance Home Assistant can't reach reads Offline", 
   const chips = haApplianceChips(["sensor.washer_current_status"], reg, { "sensor.washer_current_status": { state: "unavailable" } });
   a.deepEqual(chips.map(c => [c.name, c.word]), [["Washer", "Offline"]]);
 });
+
+// Room colors (spliced from family-hub.js)
+const HA_ROOM_ICONS = [
+  [/kitchen|dining|pantry/i, 'utensils', 'kitchen'],
+  [/living|lounge|sitting/i, 'sofa', 'living'],
+  [/family|den|media|theater|tv/i, 'tv', 'living'],
+  [/bath|powder|toilet/i, 'bath', 'bath'],
+  [/play/i, 'blocks', 'play'],
+  [/gym|exercise|workout/i, 'dumbbell', 'gym'],
+  [/laundry|utility/i, 'washing-machine', 'bath'],
+  [/kid|boy|girl|nursery|child|['’]s room/i, 'toy-brick', 'kids'],
+  [/bed|master|guest/i, 'bed-double', 'bed'],
+  [/garage|carport|driveway/i, 'car', 'garage'],
+  [/hall|stair|entry|foyer|landing|mudroom/i, 'door-open', 'hall'],
+  [/sun ?room|conservatory/i, 'sun-medium', 'sun'],
+  [/office|study|desk/i, 'lamp-desk', 'office'],
+  [/front/i, 'fence', 'outside'],
+  [/yard|garden|deck|patio|porch|outside|lawn|pool/i, 'trees', 'outside'],
+];
+
+const HA_ROOM_HUES = {
+  kitchen: ['#D9692A', '#A27F11'],
+  living:  ['#D14836', '#C2477F', '#D9692A'],
+  bed:     ['#5B4FC4', '#3F5FBF'],
+  kids:    ['#8E44AD', '#357BB8', '#C2477F', '#8A6FCF'],
+  bath:    ['#1F8A8A', '#357BB8', '#5E8C61'],
+  play:    ['#357BB8', '#8A6FCF'],
+  gym:     ['#D14836', '#1F8A8A'],
+  garage:  ['#616A75', '#3F5FBF'],
+  hall:    ['#A27F11', '#9C8A5A', '#8B5A3C'],
+  sun:     ['#A27F11', '#D9692A'],
+  office:  ['#3F5FBF', '#5B4FC4'],
+  outside: ['#2E8B57', '#5E8C61', '#7C8A2E'],
+  other:   ['#1F8A8A', '#8A6FCF', '#357BB8', '#2E8B57', '#C2477F', '#D9692A', '#5B4FC4', '#7C8A2E', '#8B5A3C', '#3F5FBF', '#A27F11', '#D14836', '#9C8A5A', '#5E8C61', '#8E44AD', '#616A75'],
+};
+
+function haRoomColors(rooms) {
+  const used = new Set(), out = {};
+  rooms.forEach(r => {
+    const hit = HA_ROOM_ICONS.find(([re]) => re.test(String(r.name || '')));
+    const family = HA_ROOM_HUES[hit ? hit[2] : 'other'];
+    const pick = family.find(c => !used.has(c)) || HA_ROOM_HUES.other.find(c => !used.has(c)) || family[0];
+    used.add(pick);
+    out[r.id] = pick;
+  });
+  return out;
+}
+function haIsColored(rgb) {
+  const max = Math.max(...rgb), min = Math.min(...rgb);
+  return max > 0 && (max - min) / max > 0.35;
+}
+function haLightColor(st) {
+  const a = (st && st.attributes) || {};
+  if (!['rgb', 'rgbw', 'rgbww', 'hs', 'xy'].includes(a.color_mode)) return null;
+  const rgb = Array.isArray(a.rgb_color) && a.rgb_color.length === 3 ? a.rgb_color.map(Number) : null;
+  return rgb && haIsColored(rgb) ? rgb : null;
+}
+
+test("haRoomColors: a color per room from its kind, never the same twice", () => {
+  const rooms = ["Kitchen", "Master Bedroom", "Guest Bedroom", "Front Yard", "Back Deck", "Kids Bathroom", "Downstairs Bathroom", "Den"].map((name, i) => ({ id: "a" + i, name }));
+  const colors = haRoomColors(rooms);
+  a.equal(colors.a0, HA_ROOM_HUES.kitchen[0]);
+  a.equal(colors.a1, HA_ROOM_HUES.bed[0]);
+  a.equal(colors.a2, HA_ROOM_HUES.bed[1]);
+  a.ok(HA_ROOM_HUES.outside.includes(colors.a3) && HA_ROOM_HUES.outside.includes(colors.a4));
+  a.equal(new Set(Object.values(colors)).size, rooms.length);
+});
+
+test("haLightColor: only a light in a color mode with a real color", () => {
+  a.deepEqual(haLightColor({ attributes: { color_mode: "hs", rgb_color: [220, 40, 40] } }), [220, 40, 40]);
+  a.equal(haLightColor({ attributes: { color_mode: "color_temp", rgb_color: [255, 167, 87] } }), null);
+  a.equal(haLightColor({ attributes: { color_mode: "rgb", rgb_color: [255, 245, 235] } }), null);
+  a.equal(haLightColor({ attributes: { color_mode: "brightness" } }), null);
+});
