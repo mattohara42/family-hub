@@ -4690,6 +4690,279 @@ html:not(.touch-input) .ha-btn:hover:not(:disabled) { background: var(--accent);
 .ha-test-ok   { color: var(--accent); }
 .ha-test-bad  { color: var(--muted); font-weight: 600; }
 
+/* ── Home view (full screen) ── */
+/* Home Assistant's own page (openHaView in family-hub.js). Slides in from the
+   right over the whole Hub; under .modal-overlay (100) so Settings opens over
+   it, and far under the screensaver. Tiles read the material tokens, so every
+   Theme and Colors look restyles it with no per-theme rules here. */
+.ha-view {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  transform: translateX(100%);
+  visibility: hidden;
+  transition: transform .32s cubic-bezier(.2, .8, .2, 1), visibility 0s linear .32s;
+  touch-action: pan-y;
+}
+.ha-view.open {
+  transform: none;
+  visibility: visible;
+  transition: transform .32s cubic-bezier(.2, .8, .2, 1), visibility 0s;
+}
+.ha-view.ha-dragging { transition: none; visibility: visible; }
+@media (prefers-reduced-motion: reduce) {
+  .ha-view, .ha-view.open { transition: none; }
+}
+
+.ha-view-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.ha-view-title { margin: 0; font-size: var(--text-xl); }
+.ha-view-status { flex: 1 1 auto; color: var(--muted); font-size: var(--text-sm); }
+.ha-view-tools { display: flex; gap: 8px; }
+.ha-view-back, .ha-view-tool, .ha-view-open-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  box-shadow: var(--control-shadow);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+  padding: 8px 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ha-view-back { padding-left: 8px; }
+.ha-view-tool.active {
+  background: var(--control-active-bg);
+  border-color: var(--control-active-border);
+  color: var(--control-active-ink);
+  box-shadow: var(--control-active-shadow);
+}
+/* The calendar header's way in: a smaller version of the same control */
+.ha-view-open-btn { padding: 4px 10px; font-size: var(--text-xs); }
+
+.ha-view-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px 28px;
+}
+.ha-view-section + .ha-view-section { margin-top: 22px; }
+.ha-view-section-title {
+  margin: 0 0 10px;
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.ha-view-empty { text-align: center; color: var(--muted); padding: 48px 12px; font-size: var(--text-md); }
+.ha-view-empty .btn { margin-top: 12px; }
+.ha-view-error { font-size: var(--text-sm); margin-bottom: 14px; }
+
+.ha-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+/* Thermostats and cameras need the room */
+.ha-tile-climate, .ha-tile-camera { grid-column: span 2; }
+@media (max-width: 520px) {
+  .ha-tile-climate, .ha-tile-camera { grid-column: auto; }
+}
+
+.ha-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--card-bg);
+  border: var(--card-border-width, 1px) solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+.ha-tile.is-on {
+  background: color-mix(in srgb, var(--accent) 18%, var(--card-bg));
+  border-color: var(--accent);
+}
+.ha-tile.is-dead { opacity: .55; }
+.ha-tile.is-pending { opacity: .8; }
+.ha-tile.is-pending::after {
+  content: '…';
+  position: absolute; top: 8px; right: 12px;
+  color: var(--muted);
+}
+.ha-tile.is-hidden { opacity: .45; border-style: dashed; }
+
+.ha-tile-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ha-tile-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ha-tile-icon { flex: 0 0 auto; font-size: 1.3rem; line-height: 1; }
+.ha-tile-name {
+  flex: 1 1 auto;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semi);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ha-tile-sub { color: var(--muted); font-size: var(--text-sm); }
+.ha-tile-value { font-size: var(--text-lg); font-variant-numeric: tabular-nums; }
+
+.ha-tile-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ha-tile-btn, .ha-chip, .ha-step, .ha-tile-hide {
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--control-radius);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 8px 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ha-tile-btn.armed {
+  background: var(--status-watch);
+  border-color: var(--status-watch);
+  color: var(--status-ink);
+}
+.ha-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ha-chip { border-radius: var(--chip-radius); padding: 6px 12px; }
+.ha-chip.active {
+  background: var(--control-active-bg);
+  border-color: var(--control-active-border);
+  color: var(--control-active-ink);
+}
+html:not(.touch-input) .ha-tile-btn:hover,
+html:not(.touch-input) .ha-chip:hover:not(.active),
+html:not(.touch-input) .ha-step:hover { border-color: var(--accent); }
+.ha-tile-hide {
+  position: absolute; top: 8px; right: 8px;
+  padding: 4px 10px; font-size: var(--text-xs);
+}
+.ha-tile-pinned { color: var(--muted); font-size: var(--text-xs); }
+
+/* Brightness */
+.ha-range { width: 100%; accent-color: var(--accent); touch-action: none; }
+
+/* Thermostat */
+.ha-climate-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.ha-climate-now { display: flex; flex-direction: column; }
+.ha-climate-cur {
+  font-family: var(--font-display);
+  font-weight: var(--display-weight);
+  font-size: 3rem;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.ha-climate-sets { display: flex; gap: 18px; flex-wrap: wrap; }
+.ha-climate-set { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ha-stepper { display: flex; align-items: center; gap: 10px; }
+.ha-step {
+  width: 48px; height: 48px;
+  padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+}
+.ha-climate-target {
+  min-width: 3.2ch;
+  text-align: center;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semi);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cameras */
+.ha-cam {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: none;
+  border-radius: calc(var(--radius) - 4px);
+  overflow: hidden;
+  background: var(--well-bg);
+  cursor: zoom-in;
+}
+.ha-cam-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ha-cam-none { display: none; }
+.ha-cam.no-pic .ha-cam-img { display: none; }
+.ha-cam.no-pic .ha-cam-none {
+  display: flex; align-items: center; justify-content: center;
+  position: absolute; inset: 0;
+  color: var(--muted); font-size: var(--text-sm);
+}
+.ha-cam-zoom {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 20px;
+  background: var(--modal-scrim);
+  cursor: zoom-out;
+}
+.ha-cam-zoom img { max-width: 100%; max-height: calc(100% - 48px); border-radius: var(--radius); }
+.ha-cam-zoom-name { color: var(--text); font-size: var(--text-md); font-weight: var(--weight-semi); }
+
+/* Right-edge handle: drag left (or tap) to open the Home view */
+.ha-edge {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 96;
+  width: 18px;
+  height: 128px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+}
+.ha-edge span {
+  width: 5px;
+  height: 56px;
+  border-radius: 3px;
+  background: var(--muted);
+  opacity: .45;
+}
+html:not(.touch-input) .ha-edge:hover span { opacity: .8; }
+body.ha-view-open .ha-edge { display: none !important; }
+
 /* ── TV / Display mode ─────────────────────────────────────────── */
 body.tv-mode {
   font-size: 1.15rem;

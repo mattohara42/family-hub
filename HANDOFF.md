@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **State** | active |
-| **Updated** | 2026-12-18 |
-| **Last change** | Pulled the Pond Chimes fix into `pond/`: lite mode no longer draws at half resolution, which made the Pi 3 screensaver slower and jerkier. |
-| **Blocked on Matt** | Merge pond-chimes #21, then this pull, then check on the wall panel that the pond is back to its old speed and whether its sound plays. |
-| **Next** | If the pond is still silent, try a bigger PipeWire quantum on the Pi (SCREENSAVER_BACKLOG.md). |
-| **Links** | none recorded here |
+| **State** | blocked on Matt |
+| **Updated** | 2026-12-22 |
+| **Last change** | Added a full-screen Home view for Home Assistant (Home button, card expand button, or swipe in from the right edge; swipe right or ‹ Hub to go back), in a draft PR. |
+| **Blocked on Matt** | Review and merge the Home view PR. Set up Home Assistant for the Hub: Tailscale add-on with Serve, `cors_allowed_origins` for the Netlify site, a non-admin Wall Panel user and its token (setup guide step 6). Earlier: merge pond-chimes #21 and its pull, then check the pond's speed and sound on the wall panel. |
+| **Next** | Once it runs on the panel, tune the Home view on real devices (Nest camera snapshots, LG washer and dryer sensors, Tuya fan speeds). |
+| **Links** | Home view preview: https://claude.ai/artifact/FQfFUoip6DNu9JdLByWZ4q |

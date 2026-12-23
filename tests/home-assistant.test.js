@@ -2,7 +2,7 @@
 // (no-build monolith has no harness). Run: node --test tests/home-assistant.test.js
 // ponytail: deliberate duplication so the entity/service logic has a runnable check.
 //
-// The four definitions below are spliced verbatim from family-hub.js. If you change
+// The definitions below are spliced verbatim from family-hub.js. If you change
 // them there, change them here. What they protect: which service call flips an
 // entity (getting this wrong unlocks a door instead of locking it), and refusing an
 // http:// base URL the browser would silently never call.
@@ -61,6 +61,57 @@ function haNormalizeBaseUrl(raw) {
     return { error: "Family Hub is served over HTTPS, so the browser won't let it call a plain http:// address. Use the Tailscale https://….ts.net URL (setup guide, Step 6d)." };
   }
   return { url: s };
+}
+
+// Full-screen Home view helpers. What they protect: a thermostat −/+ that walks
+// past its limits or drifts off its step, a heat/cool range sent as one
+// setpoint, and fan speed buttons that don't match the fan's own steps.
+const HA_VIEW_SECTIONS = [
+  { key: 'climate', title: 'Climate',        domains: ['climate'] },
+  { key: 'camera',  title: 'Cameras',        domains: ['camera'] },
+  { key: 'lock',    title: 'Locks',          domains: ['lock'] },
+  { key: 'power',   title: 'Lights & fans',  domains: ['light', 'fan', 'switch', 'input_boolean'] },
+  { key: 'media',   title: 'TVs & speakers', domains: ['media_player'] },
+  { key: 'cover',   title: 'Shades & doors', domains: ['cover'] },
+];
+
+function haViewSectionFor(entityId) {
+  const d = haEntityDomain(entityId);
+  const sec = HA_VIEW_SECTIONS.find(s => s.domains.includes(d));
+  return sec ? sec.key : '';
+}
+
+function haClimateSetpoints(st) {
+  const a = (st && st.attributes) || {};
+  if (!st || st.state === 'off') return [];
+  if (a.temperature != null) return [{ key: 'temperature', value: Number(a.temperature) }];
+  const out = [];
+  if (a.target_temp_low  != null) out.push({ key: 'target_temp_low',  value: Number(a.target_temp_low) });
+  if (a.target_temp_high != null) out.push({ key: 'target_temp_high', value: Number(a.target_temp_high) });
+  return out;
+}
+
+function haStepSetpoint(value, dir, st) {
+  const a = (st && st.attributes) || {};
+  const step = Number(a.target_temp_step) || 1;
+  let next = Math.round((Number(value) + dir * step) / step) * step;
+  if (a.min_temp != null) next = Math.max(Number(a.min_temp), next);
+  if (a.max_temp != null) next = Math.min(Number(a.max_temp), next);
+  return Math.round(next * 10) / 10;   // keep 0.5 steps free of float noise
+}
+
+function haFanSpeeds(st) {
+  const a = (st && st.attributes) || {};
+  const step = Number(a.percentage_step);
+  if (!step || step <= 0 || step >= 100) return null;
+  const n = Math.round(100 / step);
+  if (n < 2 || n > 6) return null;
+  return Array.from({ length: n }, (_, i) => Math.round((i + 1) * 100 / n));
+}
+
+function haLightDims(st) {
+  const modes = st && st.attributes && st.attributes.supported_color_modes;
+  return Array.isArray(modes) && modes.some(m => m !== 'onoff');
 }
 
 // ── Tests ──
@@ -130,4 +181,47 @@ test('haNormalizeBaseUrl refuses what the browser would refuse anyway', () => {
 test('haNormalizeBaseUrl allows http on localhost, for the mock server', () => {
   a.deepEqual(haNormalizeBaseUrl('http://localhost:8123'), { url: 'http://localhost:8123' });
   a.deepEqual(haNormalizeBaseUrl('http://127.0.0.1:8123'), { url: 'http://127.0.0.1:8123' });
+});
+
+test('Home view sections: by domain, sensors only when pinned', () => {
+  a.equal(haViewSectionFor('climate.downstairs'), 'climate');
+  a.equal(haViewSectionFor('camera.driveway'), 'camera');
+  a.equal(haViewSectionFor('fan.ceiling'), 'power');
+  a.equal(haViewSectionFor('switch.coffee'), 'power');
+  a.equal(haViewSectionFor('media_player.tv'), 'media');
+  a.equal(haViewSectionFor('sensor.washer_remaining'), '');
+  a.equal(haViewSectionFor('nonsense'), '');
+});
+
+test('haClimateSetpoints: one setpoint, a heat/cool pair, or none when off', () => {
+  a.deepEqual(haClimateSetpoints({ state: 'heat', attributes: { temperature: 69 } }), [{ key: 'temperature', value: 69 }]);
+  a.deepEqual(haClimateSetpoints({ state: 'heat_cool', attributes: { target_temp_low: 66, target_temp_high: 76 } }),
+    [{ key: 'target_temp_low', value: 66 }, { key: 'target_temp_high', value: 76 }]);
+  a.deepEqual(haClimateSetpoints({ state: 'off', attributes: { temperature: 69 } }), []);
+  a.deepEqual(haClimateSetpoints(null), []);
+});
+
+test('haStepSetpoint follows the thermostat step and stays inside its limits', () => {
+  const f = { attributes: { target_temp_step: 1, min_temp: 50, max_temp: 90 } };
+  a.equal(haStepSetpoint(69, 1, f), 70);
+  a.equal(haStepSetpoint(69, -1, f), 68);
+  a.equal(haStepSetpoint(90, 1, f), 90);
+  a.equal(haStepSetpoint(50, -1, f), 50);
+  const c = { attributes: { target_temp_step: 0.5, min_temp: 9, max_temp: 32 } };
+  a.equal(haStepSetpoint(20.5, 1, c), 21);
+  a.equal(haStepSetpoint(20.3, 1, c), 21);   // snaps back onto the step
+  a.equal(haStepSetpoint(69, 1, { attributes: {} }), 70);   // no step given: 1
+});
+
+test('haFanSpeeds: buttons only for 2 to 6 steps', () => {
+  a.deepEqual(haFanSpeeds({ attributes: { percentage_step: 33.333333 } }), [33, 67, 100]);
+  a.deepEqual(haFanSpeeds({ attributes: { percentage_step: 16.666666 } }), [17, 33, 50, 67, 83, 100]);
+  a.equal(haFanSpeeds({ attributes: { percentage_step: 1 } }), null);
+  a.equal(haFanSpeeds({ attributes: {} }), null);
+});
+
+test('haLightDims: only lights that list a mode other than onoff', () => {
+  a.equal(haLightDims({ attributes: { supported_color_modes: ['onoff'] } }), false);
+  a.equal(haLightDims({ attributes: { supported_color_modes: ['brightness'] } }), true);
+  a.equal(haLightDims({ attributes: {} }), false);
 });

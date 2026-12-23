@@ -708,6 +708,8 @@ function applyWidgetVisibility() {
   // change), bounce to Shopping instead of a blank section.
   if (mobileListsSection === 'home' && !widgetVisibility.homeassistant) setMobileListsSection('shop');
   if (mobileListsSection === 'assistant' && !widgetVisibility.assistant) setMobileListsSection('shop');
+  // Full-screen Home view: header button + right-edge handle follow the widget too
+  syncHaViewChrome();
 
   // Hide the bottom strip / beside column when they hold no visible card
   ['bottomStrip', 'besideStrip'].forEach(id => {
@@ -1556,6 +1558,7 @@ window.addEventListener('load', () => {
   bootStep('news',            loadNewsFeeds);
   bootStep('stocks',          loadStockQuotes);
   bootStep('Home Assistant',  initHomeAssistant);
+  bootStep('Home view',       setupHaView);
   if (eggCategories.ui) {
     bootStep('Konami code',     setupKonamiCode);
     bootStep('emoji fireworks', setupEmojiFireworks);
@@ -8282,7 +8285,7 @@ function removeStockTicker(i) {
 // The token is a house key: it stays in localStorage on the device that pasted it
 // and is deliberately never synced, so a lost phone costs one revocable token.
 
-const HA_DEFAULTS = { baseUrl: '', entities: [] };   // entities: [{ id, name }]
+const HA_DEFAULTS = { baseUrl: '', entities: [], hidden: [] };   // entities: [{ id, name }]; hidden: entity IDs left out of the Home view
 let haConfig  = { ...HA_DEFAULTS, ...lsGet('fh_haConfig', {}) };
 let haToken   = localStorage.getItem('fh_haToken') || '';
 let haStates  = {};        // entity_id → HA state object, or { error: '…' }
@@ -8638,6 +8641,668 @@ async function testHaConnection() {
     out.className = 'ha-test ha-test-bad';
     out.textContent = '⚠️ ' + e.message;
   }
+}
+
+// ── Home view (full screen) ──
+// Home Assistant's own full-screen page. The card above shows a hand-picked
+// list; this view lists the rest of the house by kind from one GET /api/states,
+// with the card's picks pinned at the top. Ways in: the Home button in the
+// calendar header, the card's expand button, or the right-edge handle (#haEdge:
+// drag it left, or tap it). Ways out: the ‹ Hub button, a swipe right anywhere
+// in the view, or Escape. It also closes itself after HA_VIEW_IDLE_MS with
+// nobody touching the screen, so the wall never sits on it overnight.
+// The family can hide entities they don't want here (haConfig.hidden, synced).
+
+const HA_VIEW_POLL_MS  = 10000;
+const HA_VIEW_IDLE_MS  = 5 * 60000;
+const HA_VIEW_SWIPE_PX = 90;        // a swipe right this long (or a fast flick) closes the view
+const HA_VIEW_OPEN_FRACTION = 0.25; // drag the edge handle this far across to open
+const HA_CLIMATE_SEND_MS = 1200;    // wait for the last −/+ tap before sending a setpoint
+const HA_UNLOCK_ARM_MS   = 3000;    // an unlock needs a second tap inside this window
+
+// Sections in display order. Pinned entities (haConfig.entities) come first and
+// aren't repeated below. Sensors only appear when pinned: a house has hundreds.
+const HA_VIEW_SECTIONS = [
+  { key: 'climate', title: 'Climate',        domains: ['climate'] },
+  { key: 'camera',  title: 'Cameras',        domains: ['camera'] },
+  { key: 'lock',    title: 'Locks',          domains: ['lock'] },
+  { key: 'power',   title: 'Lights & fans',  domains: ['light', 'fan', 'switch', 'input_boolean'] },
+  { key: 'media',   title: 'TVs & speakers', domains: ['media_player'] },
+  { key: 'cover',   title: 'Shades & doors', domains: ['cover'] },
+];
+
+// media_player supported_features bits (homeassistant/components/media_player/const.py)
+const HA_MP_PAUSE = 1, HA_MP_TURN_ON = 128, HA_MP_TURN_OFF = 256, HA_MP_PLAY = 16384;
+// cover supported_features bit for stop
+const HA_COVER_STOP = 8;
+
+let haViewOpen      = false;
+let haViewEdit      = false;
+let haAll           = {};   // entity_id → state object, from the last GET /api/states
+let haViewErr       = '';
+let haViewUpdatedAt = 0;
+let _haViewTimer    = null;
+let _haClimateDraft = {};   // entity_id → { temperature } or { target_temp_low, target_temp_high }
+let _haClimateTimer = {};
+let _haUnlockArmed  = '';
+let _haUnlockTimer  = null;
+let _haSliding      = false; // a brightness slider is held: don't re-render under the finger
+const _haCamSrc     = {};   // entity_id → last snapshot URL that loaded, so a re-render doesn't blank it
+
+// ── Pure helpers (mirrored in tests/home-assistant.test.js) ──
+
+/** Which HA_VIEW_SECTIONS key an entity belongs to, or '' if it only shows when pinned. */
+function haViewSectionFor(entityId) {
+  const d = haEntityDomain(entityId);
+  const sec = HA_VIEW_SECTIONS.find(s => s.domains.includes(d));
+  return sec ? sec.key : '';
+}
+
+/**
+ * A thermostat's adjustable setpoints: one (`temperature`) or a heat/cool pair
+ * (`target_temp_low`/`target_temp_high`, used in heat_cool mode). [] when off.
+ */
+function haClimateSetpoints(st) {
+  const a = (st && st.attributes) || {};
+  if (!st || st.state === 'off') return [];
+  if (a.temperature != null) return [{ key: 'temperature', value: Number(a.temperature) }];
+  const out = [];
+  if (a.target_temp_low  != null) out.push({ key: 'target_temp_low',  value: Number(a.target_temp_low) });
+  if (a.target_temp_high != null) out.push({ key: 'target_temp_high', value: Number(a.target_temp_high) });
+  return out;
+}
+
+/** One −/+ step from `value`, by the thermostat's own step, kept inside its limits. */
+function haStepSetpoint(value, dir, st) {
+  const a = (st && st.attributes) || {};
+  const step = Number(a.target_temp_step) || 1;
+  let next = Math.round((Number(value) + dir * step) / step) * step;
+  if (a.min_temp != null) next = Math.max(Number(a.min_temp), next);
+  if (a.max_temp != null) next = Math.min(Number(a.max_temp), next);
+  return Math.round(next * 10) / 10;   // keep 0.5 steps free of float noise
+}
+
+/** Words for HA's hvac_mode / hvac_action values. */
+function haHvacLabel(v) {
+  return {
+    off: 'Off', heat: 'Heat', cool: 'Cool', heat_cool: 'Heat & cool', auto: 'Auto',
+    dry: 'Dry', fan_only: 'Fan', heating: 'Heating', cooling: 'Cooling', idle: 'Idle',
+    drying: 'Drying', fan: 'Fan running', preheating: 'Preheating',
+  }[v] || String(v || '');
+}
+
+/**
+ * Speed buttons for a fan: the percentages its steps allow ([33, 67, 100] for a
+ * 3-speed fan), or null when it has no steps or too many to show as buttons.
+ */
+function haFanSpeeds(st) {
+  const a = (st && st.attributes) || {};
+  const step = Number(a.percentage_step);
+  if (!step || step <= 0 || step >= 100) return null;
+  const n = Math.round(100 / step);
+  if (n < 2 || n > 6) return null;
+  return Array.from({ length: n }, (_, i) => Math.round((i + 1) * 100 / n));
+}
+
+/** Can this light dim? HA lists 'onoff' alone for lights that can't. */
+function haLightDims(st) {
+  const modes = st && st.attributes && st.attributes.supported_color_modes;
+  return Array.isArray(modes) && modes.some(m => m !== 'onoff');
+}
+
+/** Does a media_player / cover advertise a feature bit? */
+function haSupports(st, bit) {
+  const f = Number(st && st.attributes && st.attributes.supported_features) || 0;
+  return (f & bit) === bit;
+}
+
+// ── Open / close ──
+
+function openHaView() {
+  if (!widgetVisibility.homeassistant) return;
+  const view = document.getElementById('haView');
+  if (!view) return;
+  haViewOpen = true;
+  view.classList.remove('ha-dragging');
+  view.style.transform = '';
+  view.classList.add('open');
+  view.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('ha-view-open');
+  markActivity();
+  renderHaView();
+  refreshHaView();
+  clearInterval(_haViewTimer);
+  _haViewTimer = setInterval(haViewTick, HA_VIEW_POLL_MS);
+}
+
+function closeHaView() {
+  const view = document.getElementById('haView');
+  haViewOpen = false;
+  clearInterval(_haViewTimer);
+  _haViewTimer = null;
+  closeHaCamZoom();
+  if (haViewEdit) toggleHaViewEdit();
+  if (!view) return;
+  view.classList.remove('ha-dragging');
+  view.style.transform = '';
+  view.classList.remove('open');
+  view.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('ha-view-open');
+}
+
+function haViewTick() {
+  if (!haViewOpen) return;
+  if (Date.now() - _lastActivityTs > HA_VIEW_IDLE_MS) { closeHaView(); return; }
+  if (!document.hidden) refreshHaView();
+}
+
+/** Header button and edge handle follow the widget switch; the phone has the Lists sheet instead. */
+function syncHaViewChrome() {
+  const on = !!widgetVisibility.homeassistant;
+  const btn  = document.getElementById('haViewBtn');
+  const edge = document.getElementById('haEdge');
+  if (btn)  btn.style.display  = (on && !isMobile) ? '' : 'none';
+  if (edge) edge.style.display = (on && !isMobile) ? '' : 'none';
+  if (!on && haViewOpen) closeHaView();
+}
+
+// ── Data ──
+
+async function refreshHaView() {
+  if (!haConfigured()) { haViewErr = ''; renderHaView(); return; }
+  try {
+    const all = await haFetch('/api/states');
+    const next = {};
+    (Array.isArray(all) ? all : []).forEach(s => { if (s && s.entity_id) next[s.entity_id] = s; });
+    haAll = next;
+    // The card reads haStates; keep its pinned rows as fresh as the view.
+    (haConfig.entities || []).forEach(e => { if (haAll[e.id]) haStates[e.id] = haAll[e.id]; });
+    haViewErr = '';
+    haViewUpdatedAt = Date.now();
+  } catch (e) {
+    haViewErr = e.message;
+  }
+  renderHaView();
+  if (document.getElementById('haBody')) renderHaCard();
+}
+
+function haViewState(id) { return haAll[id] || haStates[id]; }
+
+// ── Render ──
+
+function renderHaView() {
+  const body = document.getElementById('haViewBody');
+  if (!body || !haViewOpen) return;
+  if (_haSliding) return;
+
+  const status = document.getElementById('haViewStatus');
+  if (status) {
+    status.textContent = haViewErr ? '' :
+      haViewUpdatedAt ? 'Updated ' + new Date(haViewUpdatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
+  }
+
+  if (!haConfigured()) {
+    body.innerHTML = `
+      <div class="ha-view-empty">
+        <p>Home Assistant isn't connected on this screen yet.</p>
+        <button class="btn btn-primary" onclick="openSettings(); switchSettingsTab('homeassistant')">Open Home Assistant settings</button>
+      </div>`;
+    return;
+  }
+
+  const hidden = new Set(haConfig.hidden || []);
+  const pinned = (haConfig.entities || []).map(e => e.id);
+  const pinnedSet = new Set(pinned);
+  const parts = [];
+
+  if (haViewErr) parts.push(`<div class="ha-error ha-view-error">${esc(haViewErr)}</div>`);
+
+  if (pinned.length) {
+    parts.push(haViewSection('Pinned', pinned.map(id => haTile(id, haViewState(id), true))));
+  }
+
+  const byName = (a, b) => haEntityName(a).localeCompare(haEntityName(b));
+  HA_VIEW_SECTIONS.forEach(sec => {
+    const ids = Object.keys(haAll)
+      .filter(id => sec.domains.includes(haEntityDomain(id)) && !pinnedSet.has(id))
+      .filter(id => haViewEdit || !hidden.has(id))
+      .sort(byName);
+    if (ids.length) parts.push(haViewSection(sec.title, ids.map(id => haTile(id, haAll[id], false)), sec.key));
+  });
+
+  if (!parts.length || (parts.length === 1 && haViewErr)) {
+    parts.push('<div class="ha-view-empty"><p>Nothing to show yet. Waiting for Home Assistant…</p></div>');
+  }
+  body.innerHTML = parts.join('');
+  haRefreshCameraImages();
+}
+
+function haViewSection(title, tiles, key = 'pinned') {
+  return `<section class="ha-view-section ha-sec-${key}">
+    <h3 class="ha-view-section-title">${esc(title)}</h3>
+    <div class="ha-grid">${tiles.join('')}</div>
+  </section>`;
+}
+
+function haEntityName(id) {
+  const pin = (haConfig.entities || []).find(e => e.id === id);
+  if (pin && pin.name) return pin.name;
+  const st = haViewState(id);
+  return (st && st.attributes && st.attributes.friendly_name) || id;
+}
+
+/** Tiles address entities through data-eid and one delegated handler, never an interpolated onclick. */
+function haTile(id, st, isPinned) {
+  const domain = haEntityDomain(id);
+  const state  = st && st.state;
+  const dead   = !st || st.error || state === 'unavailable' || state === 'unknown';
+  const hidden = (haConfig.hidden || []).includes(id);
+  const pending = !!haPending[id];
+  const on = ['on', 'unlocked', 'open', 'playing', 'heat', 'cool', 'heat_cool', 'auto'].includes(state);
+  const cls = ['ha-tile', 'ha-tile-' + domain];
+  if (on && ['light', 'fan', 'switch', 'input_boolean'].includes(domain)) cls.push('is-on');
+  if (dead)    cls.push('is-dead');
+  if (pending) cls.push('is-pending');
+  if (hidden && haViewEdit) cls.push('is-hidden');
+
+  let inner;
+  if (dead)                     inner = haTileBasic(id, st);
+  else if (domain === 'climate') inner = haTileClimate(id, st);
+  else if (domain === 'camera')  inner = haTileCamera(id, st);
+  else if (domain === 'lock')    inner = haTileLock(id, st);
+  else if (domain === 'media_player') inner = haTileMedia(id, st);
+  else if (domain === 'cover')   inner = haTileCover(id, st);
+  else if (HA_TOGGLE_DOMAINS.includes(domain)) inner = haTilePower(id, st);
+  else inner = haTileBasic(id, st);
+
+  const editBtn = (haViewEdit && !isPinned)
+    ? `<button class="ha-tile-hide" data-act="hide">${hidden ? 'Show' : 'Hide'}</button>` : '';
+  const pinNote = (haViewEdit && isPinned)
+    ? '<span class="ha-tile-pinned">Pinned in Settings</span>' : '';
+  return `<div class="${cls.join(' ')}" data-eid="${esc(id)}">${inner}${editBtn}${pinNote}</div>`;
+}
+
+function haTileHead(id, sub) {
+  return `<div class="ha-tile-head">
+    <span class="ha-tile-icon">${HA_DOMAIN_ICONS[haEntityDomain(id)] || '•'}</span>
+    <span class="ha-tile-name">${esc(haEntityName(id))}</span>
+  </div>${sub != null ? `<div class="ha-tile-sub">${esc(sub)}</div>` : ''}`;
+}
+
+function haTileBasic(id, st) {
+  return haTileHead(id, null) + `<div class="ha-tile-value">${esc(haFormatState(id, st))}</div>`;
+}
+
+function haTilePower(id, st) {
+  const domain = haEntityDomain(id);
+  const isOn = st.state === 'on';
+  let sub = isOn ? 'On' : 'Off';
+  let extra = '';
+  if (domain === 'light' && isOn && haLightDims(st) && st.attributes.brightness != null) {
+    sub = `On · ${Math.round(st.attributes.brightness / 255 * 100)}%`;
+  }
+  if (domain === 'light' && haLightDims(st)) {
+    const pct = isOn && st.attributes.brightness != null ? Math.max(1, Math.round(st.attributes.brightness / 255 * 100)) : 0;
+    extra = `<input class="ha-range" type="range" min="1" max="100" value="${pct || 1}" data-act="bright" aria-label="Brightness of ${esc(haEntityName(id))}" />`;
+  }
+  if (domain === 'fan') {
+    const speeds = haFanSpeeds(st);
+    const cur = Number(st.attributes.percentage) || 0;
+    if (isOn && cur) sub = `On · ${cur}%`;
+    if (speeds) {
+      extra = `<div class="ha-chips">${speeds.map((p, i) => {
+        const active = isOn && Math.abs(cur - p) < 100 / speeds.length / 2;
+        return `<button class="ha-chip${active ? ' active' : ''}" data-act="fan" data-pct="${p}">${i + 1}</button>`;
+      }).join('')}</div>`;
+    }
+  }
+  return `<button class="ha-tile-main" data-act="toggle" aria-pressed="${isOn}">${haTileHead(id, sub)}</button>${extra}`;
+}
+
+function haTileLock(id, st) {
+  const armed = _haUnlockArmed === id;
+  const label = armed ? 'Tap again to unlock' : haActionLabel(id, st.state);
+  const word  = haFormatState(id, st);
+  return haTileHead(id, word) +
+    (label ? `<button class="ha-tile-btn${armed ? ' armed' : ''}" data-act="lock">${esc(label)}</button>` : '');
+}
+
+function haTileClimate(id, st) {
+  const a = st.attributes || {};
+  const draft = _haClimateDraft[id] || {};
+  const action = a.hvac_action ? haHvacLabel(a.hvac_action) : haHvacLabel(st.state);
+  const cur = a.current_temperature != null ? `${a.current_temperature}°` : '—';
+  const points = haClimateSetpoints(st);
+  const setLabel = key => key === 'target_temp_low' ? 'Heat to' : key === 'target_temp_high' ? 'Cool to'
+    : st.state === 'heat' ? 'Heat to' : st.state === 'cool' ? 'Cool to' : 'Set to';
+  const sets = points.map(p => {
+    const v = draft[p.key] != null ? draft[p.key] : p.value;
+    return `<div class="ha-climate-set">
+      <span class="ha-tile-sub">${setLabel(p.key)}</span>
+      <div class="ha-stepper">
+        <button class="ha-step" data-act="cstep" data-key="${p.key}" data-dir="-1" aria-label="${setLabel(p.key)} lower">${icon('minus')}</button>
+        <span class="ha-climate-target">${esc(String(v))}°</span>
+        <button class="ha-step" data-act="cstep" data-key="${p.key}" data-dir="1" aria-label="${setLabel(p.key)} higher">${icon('plus')}</button>
+      </div>
+    </div>`;
+  }).join('');
+  const modes = (a.hvac_modes || []).map(m =>
+    `<button class="ha-chip${st.state === m ? ' active' : ''}" data-act="cmode" data-mode="${esc(m)}">${esc(haHvacLabel(m))}</button>`).join('');
+  const eco = (a.preset_modes || []).includes('eco')
+    ? `<button class="ha-chip${a.preset_mode === 'eco' ? ' active' : ''}" data-act="ceco">Eco</button>` : '';
+  return `${haTileHead(id, action)}
+    <div class="ha-climate-row">
+      <div class="ha-climate-now"><span class="ha-climate-cur">${esc(cur)}</span><span class="ha-tile-sub">Inside now</span></div>
+      <div class="ha-climate-sets">${sets || '<span class="ha-tile-sub">Off</span>'}</div>
+    </div>
+    <div class="ha-chips">${modes}${eco}</div>`;
+}
+
+function haCameraUrl(st) {
+  const pic = st && st.attributes && st.attributes.entity_picture;
+  if (!pic || !haConfig.baseUrl) return '';
+  const url = /^https?:/i.test(pic) ? pic : haConfig.baseUrl + pic;
+  return url + (url.includes('?') ? '&' : '?') + '_=' + Date.now();
+}
+
+function haTileCamera(id, st) {
+  const cached = _haCamSrc[id] || '';
+  return `<button class="ha-cam${cached ? '' : ' no-pic'}" data-act="cam" aria-label="Show ${esc(haEntityName(id))} larger">
+      <img class="ha-cam-img" ${cached ? `src="${esc(cached)}"` : ''} alt="" />
+      <span class="ha-cam-none">No snapshot yet</span>
+    </button>
+    ${haTileHead(id, st.state === 'recording' ? 'Recording' : st.state === 'streaming' ? 'Live' : null)}`;
+}
+
+/** Load fresh snapshots off-screen and swap them in only once loaded, so tiles never flash blank. */
+function haRefreshCameraImages() {
+  document.querySelectorAll('#haViewBody .ha-tile-camera').forEach(tile => {
+    const id = tile.dataset.eid;
+    const url = haCameraUrl(haAll[id]);
+    if (!url) return;
+    const pre = new Image();
+    pre.onload = () => {
+      _haCamSrc[id] = url;
+      const t = document.querySelector(`#haViewBody .ha-tile-camera[data-eid="${CSS.escape(id)}"]`);
+      if (!t) return;
+      t.querySelector('.ha-cam').classList.remove('no-pic');
+      t.querySelector('.ha-cam-img').src = url;
+      const zoom = document.getElementById('haCamZoom');
+      if (zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id) document.getElementById('haCamZoomImg').src = url;
+    };
+    pre.onerror = () => {
+      if (_haCamSrc[id]) return;
+      const t = document.querySelector(`#haViewBody .ha-tile-camera[data-eid="${CSS.escape(id)}"] .ha-cam-none`);
+      // Battery Nest cameras and doorbells only stream live; Home Assistant may have no still for them.
+      if (t) t.textContent = 'No snapshot from this camera';
+    };
+    pre.src = url;
+  });
+}
+
+function haTileMedia(id, st) {
+  const a = st.attributes || {};
+  const off = st.state === 'off' || st.state === 'standby';
+  const sub = off ? 'Off' : (a.media_title || a.app_name || haFormatState(id, st));
+  const btns = [];
+  if (!off && (haSupports(st, HA_MP_PAUSE) || haSupports(st, HA_MP_PLAY)) && ['playing', 'paused'].includes(st.state)) {
+    btns.push(`<button class="ha-tile-btn" data-act="mplay">${st.state === 'playing' ? 'Pause' : 'Play'}</button>`);
+  }
+  if (off && haSupports(st, HA_MP_TURN_ON))  btns.push('<button class="ha-tile-btn" data-act="mpower" data-svc="turn_on">Turn on</button>');
+  if (!off && haSupports(st, HA_MP_TURN_OFF)) btns.push('<button class="ha-tile-btn" data-act="mpower" data-svc="turn_off">Turn off</button>');
+  return haTileHead(id, sub) + (btns.length ? `<div class="ha-tile-btns">${btns.join('')}</div>` : '');
+}
+
+function haTileCover(id, st) {
+  const btns = ['<button class="ha-tile-btn" data-act="cover" data-svc="open_cover">Open</button>'];
+  if (haSupports(st, HA_COVER_STOP)) btns.push('<button class="ha-tile-btn" data-act="cover" data-svc="stop_cover">Stop</button>');
+  btns.push('<button class="ha-tile-btn" data-act="cover" data-svc="close_cover">Close</button>');
+  return haTileHead(id, haFormatState(id, st)) + `<div class="ha-tile-btns">${btns.join('')}</div>`;
+}
+
+// ── Actions ──
+
+async function haViewCall(entityId, domain, service, data = {}) {
+  if (haPending[entityId]) return;
+  const prev = haViewState(entityId);
+  haPending[entityId] = true;
+  renderHaView();
+  try {
+    await haFetch(`/api/services/${domain}/${service}`, {
+      method: 'POST',
+      body: JSON.stringify({ entity_id: entityId, ...data }),
+    });
+  } catch (e) {
+    delete haPending[entityId];
+    showToast('⚠️ ' + e.message, 5000);
+    renderHaView();
+    return;
+  }
+  // Same idea as haRecheckEntity(): devices take a moment to report back.
+  const before = JSON.stringify(prev && [prev.state, prev.attributes]);
+  for (const delay of [1000, 4000]) {
+    await new Promise(r => setTimeout(r, delay));
+    try {
+      const st = await haFetch('/api/states/' + encodeURIComponent(entityId));
+      haAll[entityId] = st;
+      if (haStates[entityId]) haStates[entityId] = st;
+      if (JSON.stringify([st.state, st.attributes]) !== before) break;
+    } catch { break; }
+  }
+  delete haPending[entityId];
+  delete _haClimateDraft[entityId];
+  renderHaView();
+  if (haStates[entityId]) renderHaCard();
+}
+
+function haViewAction(act, id, el) {
+  const st = haViewState(id);
+  if (!st && act !== 'hide') return;
+  switch (act) {
+    case 'toggle': {
+      const call = haServiceForToggle(id, st.state);
+      if (call) haViewCall(id, call.domain, call.service);
+      break;
+    }
+    case 'lock': {
+      const call = haServiceForToggle(id, st.state);
+      if (!call) break;
+      // An unlock on a wall panel is one stray tap from opening the door: ask twice.
+      if (call.service === 'unlock' && _haUnlockArmed !== id) {
+        _haUnlockArmed = id;
+        clearTimeout(_haUnlockTimer);
+        _haUnlockTimer = setTimeout(() => { _haUnlockArmed = ''; renderHaView(); }, HA_UNLOCK_ARM_MS);
+        renderHaView();
+        break;
+      }
+      _haUnlockArmed = '';
+      clearTimeout(_haUnlockTimer);
+      haViewCall(id, 'lock', call.service);
+      break;
+    }
+    case 'fan':
+      haViewCall(id, 'fan', 'set_percentage', { percentage: Number(el.dataset.pct) });
+      break;
+    case 'cstep': {
+      const key = el.dataset.key;
+      const point = haClimateSetpoints(st).find(p => p.key === key);
+      if (!point) break;
+      const draft = _haClimateDraft[id] || (_haClimateDraft[id] = {});
+      draft[key] = haStepSetpoint(draft[key] != null ? draft[key] : point.value, Number(el.dataset.dir), st);
+      renderHaView();
+      clearTimeout(_haClimateTimer[id]);
+      _haClimateTimer[id] = setTimeout(() => {
+        const d = _haClimateDraft[id];
+        if (!d) return;
+        const pts = haClimateSetpoints(haViewState(id));
+        const data = {};
+        // HA wants both ends of a heat/cool range together.
+        pts.forEach(p => { data[p.key] = d[p.key] != null ? d[p.key] : p.value; });
+        haViewCall(id, 'climate', 'set_temperature', data);
+      }, HA_CLIMATE_SEND_MS);
+      break;
+    }
+    case 'cmode':
+      if (el.dataset.mode !== st.state) haViewCall(id, 'climate', 'set_hvac_mode', { hvac_mode: el.dataset.mode });
+      break;
+    case 'ceco': {
+      const a = st.attributes || {};
+      const back = (a.preset_modes || []).find(p => p === 'none') || (a.preset_modes || []).find(p => p !== 'eco');
+      haViewCall(id, 'climate', 'set_preset_mode', { preset_mode: a.preset_mode === 'eco' ? back : 'eco' });
+      break;
+    }
+    case 'mplay':
+      haViewCall(id, 'media_player', 'media_play_pause');
+      break;
+    case 'mpower':
+      haViewCall(id, 'media_player', el.dataset.svc);
+      break;
+    case 'cover':
+      haViewCall(id, 'cover', el.dataset.svc);
+      break;
+    case 'cam':
+      openHaCamZoom(id);
+      break;
+    case 'hide':
+      toggleHaHidden(id);
+      break;
+  }
+}
+
+function toggleHaHidden(id) {
+  const hidden = new Set(haConfig.hidden || []);
+  if (hidden.has(id)) hidden.delete(id); else hidden.add(id);
+  haConfig.hidden = [...hidden].sort();
+  haSaveConfig();
+  renderHaView();
+}
+
+function toggleHaViewEdit() {
+  haViewEdit = !haViewEdit;
+  const btn = document.getElementById('haViewEditBtn');
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(haViewEdit));
+    btn.classList.toggle('active', haViewEdit);
+    btn.innerHTML = haViewEdit ? icon('check', true) + 'Done' : icon('pencil', true) + 'Edit';
+  }
+  renderHaView();
+}
+
+function openHaCamZoom(id) {
+  const zoom = document.getElementById('haCamZoom');
+  if (!zoom) return;
+  zoom.dataset.eid = id;
+  document.getElementById('haCamZoomImg').src = _haCamSrc[id] || '';
+  document.getElementById('haCamZoomName').textContent = haEntityName(id);
+  zoom.style.display = '';
+}
+
+function closeHaCamZoom() {
+  const zoom = document.getElementById('haCamZoom');
+  if (zoom) zoom.style.display = 'none';
+}
+
+// ── Gestures and wiring ──
+
+function setupHaView() {
+  const view = document.getElementById('haView');
+  const body = document.getElementById('haViewBody');
+  const edge = document.getElementById('haEdge');
+  if (!view || !body || !edge) return;
+
+  body.addEventListener('click', e => {
+    const el = e.target.closest('[data-act]');
+    if (!el || el.tagName === 'INPUT') return;
+    const tile = el.closest('[data-eid]');
+    if (tile) haViewAction(el.dataset.act, tile.dataset.eid, el);
+  });
+  body.addEventListener('pointerdown', e => { if (e.target.matches('.ha-range')) _haSliding = true; });
+  window.addEventListener('pointerup', () => { if (_haSliding) { _haSliding = false; } });
+  body.addEventListener('change', e => {
+    if (!e.target.matches('.ha-range')) return;
+    _haSliding = false;
+    const tile = e.target.closest('[data-eid]');
+    if (tile) haViewCall(tile.dataset.eid, 'light', 'turn_on', { brightness_pct: Number(e.target.value) });
+  });
+
+  // Edge handle: drag left to pull the view in, or just tap it. Pointer events,
+  // so the kiosk's mouse works as well as a finger.
+  let startX = 0, startT = 0, dragging = false, moved = false;
+  edge.addEventListener('pointerdown', e => {
+    if (!widgetVisibility.homeassistant) return;
+    dragging = true; moved = false;
+    startX = e.clientX; startT = e.timeStamp;
+    edge.setPointerCapture(e.pointerId);
+    view.classList.add('ha-dragging');
+    view.style.transform = 'translateX(100%)';
+  });
+  edge.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const dx = Math.max(0, startX - e.clientX);
+    if (dx > 6) moved = true;
+    view.style.transform = `translateX(${Math.max(0, window.innerWidth - dx)}px)`;
+  });
+  const endEdge = e => {
+    if (!dragging) return;
+    dragging = false;
+    const dx = Math.max(0, startX - e.clientX);
+    const speed = dx / Math.max(e.timeStamp - startT, 1);
+    if (!moved || dx > window.innerWidth * HA_VIEW_OPEN_FRACTION || speed > 0.5) {
+      openHaView();
+    } else {
+      view.classList.remove('ha-dragging');
+      view.style.transform = '';
+    }
+  };
+  edge.addEventListener('pointerup', endEdge);
+  edge.addEventListener('pointercancel', e => { moved = true; endEdge(e); });
+  edge.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openHaView(); } });
+
+  // Swipe right anywhere in the view to go back to the Hub. Vertical wins, so
+  // the view still scrolls; a brightness slider keeps its own drag.
+  let sx = 0, sy = 0, st = 0, axis = null, tracking = false;
+  view.addEventListener('touchstart', e => {
+    tracking = false; axis = null;
+    if (e.touches.length !== 1 || e.target.closest('.ha-range, .ha-cam-zoom')) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = e.timeStamp;
+    tracking = true;
+  }, { passive: true });
+  view.addEventListener('touchmove', e => {
+    if (!tracking) return;
+    const dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+    if (!axis) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      if (Math.abs(dy) >= Math.abs(dx) || dx < 0) { tracking = false; return; }
+      axis = 'x';
+      view.classList.add('ha-dragging');
+    }
+    view.style.transform = `translateX(${Math.max(0, dx)}px)`;
+  }, { passive: true });
+  view.addEventListener('touchend', e => {
+    if (!tracking) return;
+    tracking = false;
+    if (axis !== 'x') return;
+    const dx = e.changedTouches[0].clientX - sx;
+    const speed = dx / Math.max(e.timeStamp - st, 1);
+    view.classList.remove('ha-dragging');
+    if (dx > HA_VIEW_SWIPE_PX || speed > 0.5) closeHaView();
+    else view.style.transform = '';
+  }, { passive: true });
+  view.addEventListener('touchcancel', () => {
+    tracking = false;
+    view.classList.remove('ha-dragging');
+    view.style.transform = '';
+  }, { passive: true });
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !haViewOpen) return;
+    const modalOpen = [...document.querySelectorAll('.modal-overlay')].some(m => getComputedStyle(m).display !== 'none');
+    if (modalOpen) return;
+    const zoom = document.getElementById('haCamZoom');
+    if (zoom && zoom.style.display !== 'none') closeHaCamZoom(); else closeHaView();
+  });
+
+  syncHaViewChrome();
 }
 
 // ── Word of the Day ──────────────────────────────────────────────────────────

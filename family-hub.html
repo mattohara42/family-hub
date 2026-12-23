@@ -193,6 +193,10 @@
   <symbol id="i-volume-2" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></symbol>
   <symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/></symbol>
   <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1" fill="none"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" fill="none"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6" fill="none"/></symbol>
+  <symbol id="i-maximize-2" viewBox="0 0 24 24"><polyline points="15 3 21 3 21 9" fill="none"/><polyline points="9 21 3 21 3 15" fill="none"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
   <symbol id="i-zap" viewBox="0 0 24 24"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></symbol>
 </svg>
 
@@ -263,6 +267,7 @@
         <div class="cal-title-zone">
           <div class="cal-app-title"><button type="button" class="cal-app-emoji" onclick="openMobileLists()" aria-label="Open lists" title="Lists">🏠</button><span class="cal-app-title-text">Family <span>Hub</span></span></div>
           <button id="calBudgetPrivacyBtn" class="cal-event-discover-btn" onclick="toggleBudgetPrivacy()" style="display:none" title="Hide bill amounts (privacy)" aria-label="Hide bill amounts"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg></button>
+          <button id="haViewBtn" class="ha-view-open-btn" onclick="openHaView()" style="display:none" title="Home Assistant (or swipe in from the right edge)" aria-label="Open the Home view"><svg class="ic ic-lead" aria-hidden="true"><use href="#i-house"/></svg>Home</button>
           <button id="backToTodayBtn" onclick="goToToday()" style="display:none" title="Back to today" aria-label="Back to today">Refocus</button>
         </div>
         <!-- Centre: period navigator -->
@@ -596,7 +601,10 @@
     <div class="card" id="haCard">
       <div class="card-header">
         <h2><svg class="ic" aria-hidden="true"><use href="#i-house"/></svg>Home</h2>
-        <button onclick="refreshHaStates()" title="Refresh devices" aria-label="Refresh devices" class="card-refresh-btn"><svg class="ic" aria-hidden="true"><use href="#i-rotate-ccw"/></svg></button>
+        <div style="display:flex;gap:4px;align-items:center">
+          <button onclick="openHaView()" title="Open the full-screen Home view" aria-label="Open the full-screen Home view" class="card-refresh-btn"><svg class="ic" aria-hidden="true"><use href="#i-maximize-2"/></svg></button>
+          <button onclick="refreshHaStates()" title="Refresh devices" aria-label="Refresh devices" class="card-refresh-btn"><svg class="ic" aria-hidden="true"><use href="#i-rotate-ccw"/></svg></button>
+        </div>
       </div>
       <div class="card-body" id="haBody" style="padding:6px 14px 10px">
         <div class="ha-empty">Add your Home Assistant URL and token in ⚙️ Settings → 🏠 Home Assistant.</div>
@@ -1622,6 +1630,9 @@
           <p class="settings-hint">
             After <strong>Test connection</strong>, the ID box suggests every entity. Lights,
             switches and fans get a toggle, locks get lock/unlock, the rest are read-only.
+            These also sit pinned at the top of the full-screen Home view, which lists
+            the rest of the house (thermostats, cameras, locks, lights and fans, TVs)
+            on its own. Hide anything you don't want there with its <strong>Edit</strong> button.
           </p>
         </div>
 
@@ -1984,6 +1995,27 @@
   crossorigin="anonymous"
 ></script>
 -->
+
+<!-- Home view: Home Assistant full screen (openHaView / closeHaView, FEATURES.md §21).
+     Sits under .modal-overlay (z 100) so Settings still opens over it, and under
+     the screensaver. #haEdge is the right-edge handle: drag it left or tap it. -->
+<div id="haView" class="ha-view" role="dialog" aria-modal="true" aria-label="Home" aria-hidden="true">
+  <div class="ha-view-head">
+    <button type="button" class="ha-view-back" onclick="closeHaView()" aria-label="Back to Family Hub"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg>Hub</button>
+    <h2 class="ha-view-title">Home</h2>
+    <span id="haViewStatus" class="ha-view-status"></span>
+    <div class="ha-view-tools">
+      <button type="button" id="haViewEditBtn" class="ha-view-tool" onclick="toggleHaViewEdit()" aria-pressed="false"><svg class="ic ic-lead" aria-hidden="true"><use href="#i-pencil"/></svg>Edit</button>
+      <button type="button" class="ha-view-tool" onclick="refreshHaView()" title="Refresh" aria-label="Refresh"><svg class="ic" aria-hidden="true"><use href="#i-rotate-ccw"/></svg></button>
+    </div>
+  </div>
+  <div id="haViewBody" class="ha-view-body"></div>
+  <div id="haCamZoom" class="ha-cam-zoom" onclick="closeHaCamZoom()" style="display:none">
+    <img id="haCamZoomImg" alt="" />
+    <div id="haCamZoomName" class="ha-cam-zoom-name"></div>
+  </div>
+</div>
+<div id="haEdge" class="ha-edge" role="button" tabindex="0" aria-label="Open the Home view" title="Swipe left or tap for Home" style="display:none"><span></span></div>
 
 <!-- Screensaver overlay (idle-triggered photo slideshow / Pond Chimes) -->
 <div id="screensaver" aria-hidden="true">
