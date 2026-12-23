@@ -43,7 +43,7 @@
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self';
                  script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://accounts.google.com https://unpkg.com;
-                 connect-src 'self' https: http://localhost:8888 http://localhost:8123;
+                 connect-src 'self' https: wss: http://localhost:8888 http://localhost:8123 ws://localhost:8123;
                  img-src 'self' https: blob: data:;
                  style-src 'self' 'unsafe-inline' https://unpkg.com;
                  font-src 'self' data:;
@@ -2005,8 +2005,9 @@
     <h2 class="ha-view-title">Home</h2>
     <span id="haViewStatus" class="ha-view-status"></span>
     <div class="ha-view-tools">
+      <button type="button" id="haViewAllOffBtn" class="ha-view-tool" onclick="haAllLightsOff()" style="display:none"><svg class="ic ic-lead" aria-hidden="true"><use href="#i-lightbulb"/></svg>Lights off</button>
       <button type="button" id="haViewEditBtn" class="ha-view-tool" onclick="toggleHaViewEdit()" aria-pressed="false"><svg class="ic ic-lead" aria-hidden="true"><use href="#i-pencil"/></svg>Edit</button>
-      <button type="button" class="ha-view-tool" onclick="refreshHaView()" title="Refresh" aria-label="Refresh"><svg class="ic" aria-hidden="true"><use href="#i-rotate-ccw"/></svg></button>
+      <button type="button" class="ha-view-tool" onclick="haRefreshAll()" title="Refresh, rooms too" aria-label="Refresh"><svg class="ic" aria-hidden="true"><use href="#i-rotate-ccw"/></svg></button>
     </div>
   </div>
   <div id="haViewBody" class="ha-view-body"></div>

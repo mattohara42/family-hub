@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // A fake Home Assistant, so the hub's Home Assistant card and full-screen Home
 // view can be built and exercised with no Home Assistant in the room. Implements
-// only the REST endpoints family-hub.js actually calls (plus camera snapshots),
+// only the REST endpoints family-hub.js actually calls (plus camera snapshots)
+// and the WebSocket commands the Home view uses for rooms and live updates,
 // with the CORS headers a real HA sends once you've listed an origin in
 // `cors_allowed_origins`.
 //
@@ -17,6 +18,7 @@
 // http://localhost:8123. The CSP in family-hub.html allows that port in dev.
 
 const http = require('http');
+const crypto = require('crypto');
 
 const argv  = process.argv.slice(2);
 const flag  = (name, fallback) => {
@@ -59,7 +61,48 @@ const states = {
   'media_player.family_room_tv': { state: 'playing', attributes: { friendly_name: 'Family Room TV', app_name: 'YouTube',
                             media_title: 'Lofi beats', supported_features: 1 | 128 | 256 | 16384 } },
   'cover.garage_door':    { state: 'closed', attributes: { friendly_name: 'Garage Door', device_class: 'garage', supported_features: 1 | 2 | 8 } },
+  // More lights and room sensors, so rooms have something to group.
+  'light.kitchen_island':   { state: 'on',  attributes: { friendly_name: 'Kitchen Island', brightness: 255, supported_color_modes: ['brightness'] } },
+  'light.kitchen_pendants': { state: 'off', attributes: { friendly_name: 'Kitchen Pendants', supported_color_modes: ['brightness'] } },
+  'light.family_room':      { state: 'off', attributes: { friendly_name: 'Family Room Lights', supported_color_modes: ['onoff'] } },
+  'light.bedside':          { state: 'off', attributes: { friendly_name: 'Bedside Lamp', supported_color_modes: ['brightness'] } },
+  'light.porch':            { state: 'on',  attributes: { friendly_name: 'Porch Light', supported_color_modes: ['onoff'] } },
+  'light.office_strip':     { state: 'off', attributes: { friendly_name: 'Office Strip' } },
+  'sensor.kitchen_temp':    { state: '70.4', attributes: { friendly_name: 'Kitchen Temperature', device_class: 'temperature', unit_of_measurement: '°F' } },
+  'sensor.bedroom_temp':    { state: '66.1', attributes: { friendly_name: 'Bedroom Temperature', device_class: 'temperature', unit_of_measurement: '°F' } },
+  'sensor.bedroom_humidity':{ state: '41.6', attributes: { friendly_name: 'Bedroom Humidity', device_class: 'humidity', unit_of_measurement: '%' } },
 };
+
+// Rooms, the way HA's registries describe them over the WebSocket API. The TV
+// gets its room from its device, as most integrations do.
+const FLOORS = [
+  { floor_id: 'upstairs', name: 'Upstairs', level: 1 },
+  { floor_id: 'main', name: 'Main floor', level: 0 },
+  { floor_id: 'basement', name: 'Basement', level: -1 },
+];
+const AREAS = [
+  { area_id: 'kitchen', name: 'Kitchen', floor_id: 'main' },
+  { area_id: 'living_room', name: 'Living Room', floor_id: 'main' },
+  { area_id: 'office', name: 'Office', floor_id: 'main' },
+  { area_id: 'garage', name: 'Garage', floor_id: 'main' },
+  { area_id: 'primary_bedroom', name: 'Primary Bedroom', floor_id: 'upstairs' },
+  { area_id: 'family_room', name: 'Family Room', floor_id: 'basement' },
+];
+const DEVICES = [{ id: 'dev_tv', area_id: 'family_room' }];
+const ENTITY_REG = [
+  { ei: 'light.kitchen', ai: 'kitchen' }, { ei: 'light.kitchen_island', ai: 'kitchen' },
+  { ei: 'light.kitchen_pendants', ai: 'kitchen' }, { ei: 'switch.coffee_maker', ai: 'kitchen' },
+  { ei: 'sensor.kitchen_temp', ai: 'kitchen' },
+  { ei: 'light.living_room', ai: 'living_room' }, { ei: 'light.reading_lamp', ai: 'living_room' },
+  { ei: 'fan.ceiling_fan', ai: 'living_room' },
+  { ei: 'light.office_strip', ai: 'office', hb: true },                // hidden in HA
+  { ei: 'cover.garage_door', ai: 'garage' },
+  { ei: 'fan.bedroom', ai: 'primary_bedroom' }, { ei: 'light.bedside', ai: 'primary_bedroom' },
+  { ei: 'sensor.bedroom_temp', ai: 'primary_bedroom' }, { ei: 'sensor.bedroom_humidity', ai: 'primary_bedroom' },
+  { ei: 'media_player.family_room_tv', di: 'dev_tv' }, { ei: 'light.family_room', ai: 'family_room' },
+  { ei: 'sensor.outside_temp', ec: 1 },                                  // a diagnostic entity
+];
+
 
 // Which service does what, per domain. Mirrors real HA behaviour for the
 // handful of domains the widget can operate.
@@ -160,17 +203,105 @@ const server = http.createServer((req, res) => {
     req.on('end', () => {
       let data;
       try { data = JSON.parse(raw || '{}'); } catch { data = {}; }
-      const id = data.entity_id;
-      if (!id || !states[id]) return send(400, { message: 'Bad service call.' });
-      if (states[id].state === 'unavailable') return send(200, []);   // real HA accepts and does nothing
-      if (!applyService(id, svc[2], data)) return send(400, { message: 'Bad service call.' });
+      const ids = Array.isArray(data.entity_id) ? data.entity_id : [data.entity_id];
+      if (!ids.length || ids.some(id => !id || !states[id])) return send(400, { message: 'Bad service call.' });
+      const changed = [];
+      for (const id of ids) {
+        if (states[id].state === 'unavailable') continue;   // real HA accepts and does nothing
+        if (!applyService(id, svc[2], data)) return send(400, { message: 'Bad service call.' });
+        changed.push(id);
+      }
       console.log(`  ${svc[1]}.${svc[2]} ${JSON.stringify(data)}`);
-      send(200, [withEntityId(id)]);
+      changed.forEach(broadcastChange);
+      send(200, changed.map(withEntityId));
     });
     return;
   }
 
   send(404, { message: 'Not found.' });
+});
+
+// ── WebSocket API (/api/websocket) ──
+// Just enough RFC 6455 for unfragmented text frames, which is all HA's
+// frontend protocol needs here: auth, the registry lists, and state_changed events.
+const subscribers = new Set();   // { sock, id }
+
+function wsSend(sock, obj) {
+  const data = Buffer.from(JSON.stringify(obj));
+  const len = data.length;
+  let head;
+  if (len < 126) head = Buffer.from([0x81, len]);
+  else if (len < 65536) head = Buffer.from([0x81, 126, len >> 8, len & 255]);
+  else { head = Buffer.alloc(10); head[0] = 0x81; head[1] = 127; head.writeBigUInt64BE(BigInt(len), 2); }
+  try { sock.write(Buffer.concat([head, data])); } catch {}
+}
+
+function broadcastChange(id) {
+  const new_state = withEntityId(id);
+  subscribers.forEach(sub => wsSend(sub.sock, {
+    id: sub.id, type: 'event',
+    event: { event_type: 'state_changed', data: { entity_id: id, new_state } },
+  }));
+}
+
+function wsCommand(sock, msg) {
+  const ok = result => wsSend(sock, { id: msg.id, type: 'result', success: true, result });
+  switch (msg.type) {
+    case 'config/area_registry/list':   return ok(AREAS);
+    case 'config/floor_registry/list':  return ok(FLOORS);
+    case 'config/device_registry/list': return ok(DEVICES);
+    case 'config/entity_registry/list_for_display':
+      return ok({ entity_categories: { 0: 'config', 1: 'diagnostic' }, entities: ENTITY_REG });
+    case 'subscribe_events':
+      if (msg.event_type !== 'state_changed') break;
+      subscribers.add({ sock, id: msg.id });
+      return ok(null);
+  }
+  wsSend(sock, { id: msg.id, type: 'result', success: false, error: { code: 'unknown_command', message: 'Unknown command.' } });
+}
+
+server.on('upgrade', (req, sock) => {
+  if (req.url !== '/api/websocket' || !req.headers['sec-websocket-key']) { sock.destroy(); return; }
+  const accept = crypto.createHash('sha1')
+    .update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');
+  sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+    `Sec-WebSocket-Accept: ${accept}\r\n\r\n`);
+  let authed = false;
+  let buf = Buffer.alloc(0);
+  wsSend(sock, { type: 'auth_required', ha_version: 'mock' });
+  sock.on('data', chunk => {
+    buf = Buffer.concat([buf, chunk]);
+    while (buf.length >= 2) {
+      const op = buf[0] & 15;
+      const masked = buf[1] & 128;
+      let len = buf[1] & 127, off = 2;
+      if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; }
+      else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+      const total = off + (masked ? 4 : 0) + len;
+      if (buf.length < total) return;
+      const payload = Buffer.from(buf.subarray(off + (masked ? 4 : 0), total));
+      if (masked) { const m = buf.subarray(off, off + 4); for (let i = 0; i < payload.length; i++) payload[i] ^= m[i & 3]; }
+      buf = buf.subarray(total);
+      if (op === 8) { sock.end(); return; }
+      if (op !== 1) continue;
+      let msg;
+      try { msg = JSON.parse(payload.toString()); } catch { continue; }
+      if (!authed) {
+        if (msg.type === 'auth' && !REJECT_AUTH && msg.access_token === TOKEN) {
+          authed = true;
+          wsSend(sock, { type: 'auth_ok', ha_version: 'mock' });
+        } else {
+          wsSend(sock, { type: 'auth_invalid', message: 'Invalid access token or password' });
+          sock.end();
+        }
+        continue;
+      }
+      wsCommand(sock, msg);
+    }
+  });
+  const drop = () => subscribers.forEach(s => { if (s.sock === sock) subscribers.delete(s); });
+  sock.on('close', drop);
+  sock.on('error', drop);
 });
 
 server.listen(PORT, () => {

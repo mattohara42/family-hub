@@ -116,6 +116,84 @@ function haLightDims(st) {
 
 // ── Tests ──
 
+// Rooms (spliced from family-hub.js)
+const HA_HOUSE_DOMAINS = ['climate', 'lock', 'camera'];
+const HA_ROOM_DOMAINS  = ['light', 'fan', 'switch', 'input_boolean', 'media_player', 'cover'];
+const HA_HOUSE_COVERS  = ['garage', 'gate'];   // cover device_class values that read as house-wide
+
+function haWsUrl(baseUrl) {
+  return String(baseUrl || '').replace(/^http/i, 'ws').replace(/\/+$/, '') + '/api/websocket';
+}
+
+function haBuildRegistry(areas, floors, devices, display) {
+  const devArea = {};
+  (devices || []).forEach(d => { if (d && d.id) devArea[d.id] = d.area_id || null; });
+  const areaOf = {};
+  const skip = new Set();
+  ((display && display.entities) || []).forEach(e => {
+    if (!e || !e.ei) return;
+    if (e.ec != null || e.hb) skip.add(e.ei);
+    const a = e.ai || (e.di ? devArea[e.di] : null);
+    if (a) areaOf[e.ei] = a;
+  });
+  return {
+    areas: (areas || []).map(a => ({ id: a.area_id, name: a.name, floor: a.floor_id || null })),
+    floors: (floors || []).map(f => ({ id: f.floor_id, name: f.name })),   // HA's own floor order
+    areaOf,
+    skip,
+  };
+}
+
+function haShortName(name, room) {
+  const n = String(name || ''), r = String(room || '').trim();
+  if (!r || n.length <= r.length + 1) return n;
+  if (n.slice(0, r.length).toLowerCase() !== r.toLowerCase()) return n;
+  if (!/^[\s:–—-]/.test(n.slice(r.length))) return n;   // "Kitchenette" isn't in "Kitchen"
+  const rest = n.slice(r.length).replace(/^[\s:–—-]+/, '');
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : n;
+}
+
+function haIsHouseWide(id, st) {
+  const d = haEntityDomain(id);
+  if (HA_HOUSE_DOMAINS.includes(d)) return true;
+  return d === 'cover' && HA_HOUSE_COVERS.includes(st && st.attributes && st.attributes.device_class);
+}
+
+function haRoomPlan(ids, reg, states) {
+  const house = [], loose = [];
+  const byArea = {};
+  ids.forEach(id => {
+    if (reg.skip.has(id)) return;
+    const st = states[id];
+    if (haIsHouseWide(id, st)) { house.push(id); return; }
+    if (!HA_ROOM_DOMAINS.includes(haEntityDomain(id))) return;
+    const a = reg.areaOf[id];
+    if (a) (byArea[a] || (byArea[a] = [])).push(id); else loose.push(id);
+  });
+  // One temperature and humidity per room, from any sensor in it.
+  const climate = {};
+  Object.keys(states).forEach(id => {
+    if (haEntityDomain(id) !== 'sensor' || reg.skip.has(id)) return;
+    const a = reg.areaOf[id];
+    const st = states[id];
+    const dc = st && st.attributes && st.attributes.device_class;
+    if (!a || !['temperature', 'humidity'].includes(dc)) return;
+    const v = Number(st.state);
+    if (!Number.isFinite(v)) return;
+    const c = climate[a] || (climate[a] = {});
+    if (dc === 'temperature' && c.temp == null) c.temp = Math.round(v) + (st.attributes.unit_of_measurement || '°').replace(/^°[FC]$/, '°');
+    if (dc === 'humidity' && c.humid == null) c.humid = Math.round(v) + '%';
+  });
+  const room = a => ({ id: a.id, name: a.name, ids: byArea[a.id], ...(climate[a.id] || {}) });
+  const used = reg.areas.filter(a => byArea[a.id]);
+  const known = new Set(reg.floors.map(f => f.id));
+  const floors = reg.floors.map(f => ({ id: f.id, name: f.name, rooms: used.filter(a => a.floor === f.id).map(room) }))
+    .filter(f => f.rooms.length);
+  const other = used.filter(a => !a.floor || !known.has(a.floor)).map(room);
+  if (other.length) floors.push({ id: '', name: floors.length ? 'Other rooms' : '', rooms: other });
+  return { house, floors, loose };
+}
+
 test('haEntityDomain splits on the first dot only', () => {
   a.equal(haEntityDomain('light.kitchen'), 'light');
   a.equal(haEntityDomain('sensor.outside.temp'), 'sensor');
@@ -224,4 +302,61 @@ test('haLightDims: only lights that list a mode other than onoff', () => {
   a.equal(haLightDims({ attributes: { supported_color_modes: ['onoff'] } }), false);
   a.equal(haLightDims({ attributes: { supported_color_modes: ['brightness'] } }), true);
   a.equal(haLightDims({ attributes: {} }), false);
+});
+
+test("haWsUrl swaps the scheme and adds the WebSocket path", () => {
+  a.equal(haWsUrl("https://home.tail1.ts.net:8446"), "wss://home.tail1.ts.net:8446/api/websocket");
+  a.equal(haWsUrl("http://localhost:8123/"), "ws://localhost:8123/api/websocket");
+});
+
+test("haBuildRegistry: an entity takes its own area, else its device's; config and HA-hidden ones are skipped", () => {
+  const reg = haBuildRegistry(
+    [{ area_id: "kitchen", name: "Kitchen", floor_id: "main" }, { area_id: "den", name: "Den" }],
+    [{ floor_id: "up", name: "Upstairs", level: 1 }, { floor_id: "main", name: "Main", level: 0 }],
+    [{ id: "d1", area_id: "den" }],
+    { entities: [{ ei: "light.a", ai: "kitchen", di: "d1" }, { ei: "media_player.tv", di: "d1" },
+                 { ei: "light.b" }, { ei: "sensor.sig", ai: "kitchen", ec: 1 }, { ei: "light.strip", hb: true }] });
+  a.equal(reg.areaOf["light.a"], "kitchen");
+  a.equal(reg.areaOf["media_player.tv"], "den");
+  a.equal(reg.areaOf["light.b"], undefined);
+  a.ok(reg.skip.has("sensor.sig") && reg.skip.has("light.strip") && !reg.skip.has("light.a"));
+  a.deepEqual(reg.floors.map(f => f.id), ["up", "main"]);   // HA's order, not by level
+});
+
+test("haShortName drops a leading room name, and only a whole leading one", () => {
+  a.equal(haShortName("Kitchen Island", "Kitchen"), "Island");
+  a.equal(haShortName("kitchen - pendants", "Kitchen"), "Pendants");
+  a.equal(haShortName("Kitchen", "Kitchen"), "Kitchen");
+  a.equal(haShortName("Reading Lamp", "Living Room"), "Reading Lamp");
+  a.equal(haShortName("Kitchenette Light", "Kitchen"), "Kitchenette Light");
+});
+
+test("haRoomPlan: house-wide band, rooms in HA order under floors, and a no-room list", () => {
+  const reg = haBuildRegistry(
+    [{ area_id: "kitchen", name: "Kitchen", floor_id: "main" }, { area_id: "bed", name: "Bedroom", floor_id: "up" },
+     { area_id: "empty", name: "Empty", floor_id: "up" }, { area_id: "garage", name: "Garage" }],
+    [{ floor_id: "up", name: "Upstairs" }, { floor_id: "main", name: "Main" }],
+    [],
+    { entities: [{ ei: "light.k", ai: "kitchen" }, { ei: "sensor.kt", ai: "kitchen" }, { ei: "light.bed", ai: "bed" },
+                 { ei: "cover.garage", ai: "garage" }, { ei: "cover.shade", ai: "garage" }, { ei: "climate.t", ai: "kitchen" }] });
+  const states = {
+    "light.k": { state: "on" }, "light.bed": { state: "off" }, "light.porch": { state: "on" },
+    "sensor.kt": { state: "70.6", attributes: { device_class: "temperature", unit_of_measurement: "°F" } },
+    "cover.garage": { state: "closed", attributes: { device_class: "garage" } },
+    "cover.shade": { state: "open", attributes: { device_class: "shade" } },
+    "climate.t": { state: "heat", attributes: {} }, "sensor.other": { state: "1" },
+  };
+  const plan = haRoomPlan(Object.keys(states), reg, states);
+  a.deepEqual(plan.house.sort(), ["climate.t", "cover.garage"]);
+  a.deepEqual(plan.floors.map(f => [f.name, f.rooms.map(r => r.name)]),
+    [["Upstairs", ["Bedroom"]], ["Main", ["Kitchen"]], ["Other rooms", ["Garage"]]]);
+  a.equal(plan.floors[1].rooms[0].temp, "71°");
+  a.deepEqual(plan.floors[2].rooms[0].ids, ["cover.shade"]);
+  a.deepEqual(plan.loose, ["light.porch"]);
+});
+
+test("haRoomPlan with no floors set: one unnamed group", () => {
+  const reg = haBuildRegistry([{ area_id: "k", name: "Kitchen" }], [], [], { entities: [{ ei: "light.k", ai: "k" }] });
+  const plan = haRoomPlan(["light.k"], reg, { "light.k": { state: "on" } });
+  a.deepEqual(plan.floors.map(f => f.name), [""]);
 });
