@@ -9367,12 +9367,16 @@ function haRefreshCameraImages() {
     const pre = new Image();
     pre.onload = () => {
       _haCamSrc[id] = url;
+      // The tile may have been redrawn while this loaded: as a live-view tile once the
+      // camera's stream types arrived, or not at all. Either way it has no <img> to fill.
       const t = document.querySelector(`#haViewBody .ha-tile-camera[data-eid="${CSS.escape(id)}"]`);
-      if (!t) return;
-      t.querySelector('.ha-cam').classList.remove('no-pic');
-      t.querySelector('.ha-cam-img').src = url;
+      const cam = t && t.querySelector('.ha-cam');
+      const img = t && t.querySelector('.ha-cam-img');
+      if (!cam || !img) return;
+      cam.classList.remove('no-pic');
+      img.src = url;
       const zoom = document.getElementById('haCamZoom');
-      if (zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id) document.getElementById('haCamZoomImg').src = url;
+      if (zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id && !haCamIsLiveOnly(id)) document.getElementById('haCamZoomImg').src = url;
     };
     pre.onerror = () => {
       if (_haCamSrc[id]) return;
