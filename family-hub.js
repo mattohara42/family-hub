@@ -8697,7 +8697,12 @@ let _haLiveRetryAt = 0; // after a failed connect, wait before trying again
 let _haLiveRender = null;
 let _haAllOffArmed = false;
 let _haAllOffTimer = null;
-let _haRoomCtx = '';    // the room being rendered, so tile names can drop it ("Kitchen Ceiling" → "Ceiling")
+let _haRoomCtx = '';
+let _haLiveNextId = 100;   // ids for haLiveSend(); 1-4 and 10 are the connect-time requests
+let _haLiveHandlers = {};  // request id → handler for its result and events
+const _haCamCaps = {};     // camera entity_id → its stream types (['web_rtc'], ['hls'], …)
+let _haCamLive = null;     // the live camera view while it plays: { id, pc, subId, timer }
+const HA_CAM_LIVE_MS = 3 * 60000;   // a live camera view stops on its own after this    // the room being rendered, so tile names can drop it ("Kitchen Ceiling" → "Ceiling")
 
 let haViewOpen      = false;
 let haViewEdit      = false;
@@ -8954,6 +8959,7 @@ function haLiveConnect() {
   ws.onmessage = ev => {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.id != null && _haLiveHandlers[m.id]) { _haLiveHandlers[m.id](m); return; }
     if (m.type === 'auth_required') { send({ type: 'auth', access_token: haToken }); return; }
     if (m.type === 'auth_invalid')  { clearTimeout(timer); ws.close(); haLiveFailed('auth'); return; }
     if (m.type === 'auth_ok') {
@@ -8976,7 +8982,7 @@ function haLiveConnect() {
       return;
     }
     if (m.type === 'result' && m.id >= 10) {
-      if (m.success) { clearTimeout(timer); _haLiveOk = true; renderHaView(); }
+      if (m.success) { clearTimeout(timer); _haLiveOk = true; haLoadCamCaps(); renderHaView(); }
       return;
     }
     if (m.type === 'event' && m.event && m.event.event_type === 'state_changed') {
@@ -8996,6 +9002,8 @@ function haLiveConnect() {
     const wasLive = _haLiveOk;
     _haLive = null;
     _haLiveOk = false;
+    _haLiveHandlers = {};
+    haStopCamLive();
     if (!wasLive) haLiveFailed('closed');
     else _haLiveRetryAt = Date.now() + HA_VIEW_POLL_MS;   // dropped (HA restarting?): try again soon
   };
@@ -9013,9 +9021,49 @@ function haLiveFailed(why) {
   }
 }
 
+/**
+ * Send one command over the live socket. `onMsg` gets its result and, for a
+ * subscription, each event after it. Returns the id, or 0 if there's no socket.
+ */
+function haLiveSend(msg, onMsg) {
+  if (!_haLive || !_haLiveOk) return 0;
+  const id = _haLiveNextId++;
+  if (onMsg) _haLiveHandlers[id] = onMsg;
+  try { _haLive.send(JSON.stringify({ ...msg, id })); } catch { delete _haLiveHandlers[id]; return 0; }
+  return id;
+}
+
+/** One command's result, as a promise. */
+function haLiveRequest(msg) {
+  return new Promise((resolve, reject) => {
+    const id = haLiveSend(msg, m => {
+      delete _haLiveHandlers[id];
+      if (m.success) resolve(m.result); else reject(new Error((m.error && m.error.message) || 'Home Assistant said no.'));
+    });
+    if (!id) reject(new Error("There's no live connection to Home Assistant right now."));
+  });
+}
+
+/**
+ * Ask once per camera how it streams. Nest's newer cameras and doorbells are
+ * WebRTC only: Home Assistant has no still for them and serves a placeholder
+ * picture, so their tiles offer a live view instead (haStartCamLive()).
+ */
+function haLoadCamCaps() {
+  Object.keys(haAll).filter(id => haEntityDomain(id) === 'camera' && !_haCamCaps[id]).forEach(id => {
+    haLiveRequest({ type: 'camera/capabilities', entity_id: id })
+      .then(r => { _haCamCaps[id] = (r && r.frontend_stream_types) || []; renderHaView(); })
+      .catch(() => { _haCamCaps[id] = []; });
+  });
+}
+
+function haCamIsLiveOnly(id) { return (_haCamCaps[id] || []).includes('web_rtc'); }
+
 function haLiveClose() {
   const ws = _haLive;
   _haLiveRetryAt = 0;
+  haStopCamLive();
+  _haLiveHandlers = {};
   _haLive = null;
   _haLiveOk = false;
   clearTimeout(_haLiveRender);
@@ -9295,6 +9343,12 @@ function haCameraUrl(st) {
 }
 
 function haTileCamera(id, st) {
+  if (haCamIsLiveOnly(id)) {
+    return `<button class="ha-cam is-live-only" data-act="cam" aria-label="Show ${esc(haEntityName(id))} live">
+        <span class="ha-cam-live-hint">${icon('play')}Tap for live view</span>
+      </button>
+      ${haTileHead(id, null)}`;
+  }
   const cached = _haCamSrc[id] || '';
   return `<button class="ha-cam${cached ? '' : ' no-pic'}" data-act="cam" aria-label="Show ${esc(haEntityName(id))} larger">
       <img class="ha-cam-img" ${cached ? `src="${esc(cached)}"` : ''} alt="" />
@@ -9307,17 +9361,22 @@ function haTileCamera(id, st) {
 function haRefreshCameraImages() {
   document.querySelectorAll('#haViewBody .ha-tile-camera').forEach(tile => {
     const id = tile.dataset.eid;
+    if (haCamIsLiveOnly(id)) return;   // its "still" is Home Assistant's placeholder picture
     const url = haCameraUrl(haAll[id]);
     if (!url) return;
     const pre = new Image();
     pre.onload = () => {
       _haCamSrc[id] = url;
+      // The tile may have been redrawn while this loaded: as a live-view tile once the
+      // camera's stream types arrived, or not at all. Either way it has no <img> to fill.
       const t = document.querySelector(`#haViewBody .ha-tile-camera[data-eid="${CSS.escape(id)}"]`);
-      if (!t) return;
-      t.querySelector('.ha-cam').classList.remove('no-pic');
-      t.querySelector('.ha-cam-img').src = url;
+      const cam = t && t.querySelector('.ha-cam');
+      const img = t && t.querySelector('.ha-cam-img');
+      if (!cam || !img) return;
+      cam.classList.remove('no-pic');
+      img.src = url;
       const zoom = document.getElementById('haCamZoom');
-      if (zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id) document.getElementById('haCamZoomImg').src = url;
+      if (zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id && !haCamIsLiveOnly(id)) document.getElementById('haCamZoomImg').src = url;
     };
     pre.onerror = () => {
       if (_haCamSrc[id]) return;
@@ -9532,14 +9591,110 @@ function openHaCamZoom(id) {
   const zoom = document.getElementById('haCamZoom');
   if (!zoom) return;
   zoom.dataset.eid = id;
-  document.getElementById('haCamZoomImg').src = _haCamSrc[id] || '';
+  const live = haCamIsLiveOnly(id);
+  const img = document.getElementById('haCamZoomImg');
+  img.style.display = live ? 'none' : '';
+  img.src = live ? '' : (_haCamSrc[id] || '');
+  document.getElementById('haCamZoomVideo').style.display = live ? '' : 'none';
   document.getElementById('haCamZoomName').textContent = haEntityName(id);
+  haCamLiveNote(live ? 'Connecting…' : '');
   zoom.style.display = '';
+  if (live) haStartCamLive(id);
 }
 
 function closeHaCamZoom() {
+  haStopCamLive();
   const zoom = document.getElementById('haCamZoom');
   if (zoom) zoom.style.display = 'none';
+}
+
+function haCamLiveNote(text) {
+  const el = document.getElementById('haCamZoomNote');
+  if (el) { el.textContent = text; el.style.display = text ? '' : 'none'; }
+}
+
+/**
+ * Live video for a WebRTC camera, the way Home Assistant's own player does it:
+ * ask HA for the camera's WebRTC settings, send an offer over the live socket
+ * (camera/webrtc/offer, a subscription that brings back a session id, the
+ * answer and ICE candidates), and trade candidates (camera/webrtc/candidate).
+ * The video itself flows from the camera's service, not through HA.
+ */
+async function haStartCamLive(id) {
+  haStopCamLive();
+  const video = document.getElementById('haCamZoomVideo');
+  if (typeof RTCPeerConnection === 'undefined') { haCamLiveNote("This browser can't play live video."); return; }
+  let cfg;
+  try {
+    cfg = await haLiveRequest({ type: 'camera/webrtc/get_client_config', entity_id: id });
+  } catch (e) { haCamLiveNote("Couldn't start live view. " + e.message); return; }
+  const zoom = document.getElementById('haCamZoom');
+  if (!zoom || zoom.style.display === 'none' || zoom.dataset.eid !== id) return;   // closed while we waited
+
+  const pc = new RTCPeerConnection((cfg && cfg.configuration) || {});
+  const live = { id, pc, subId: 0, sessionId: null, queued: [], timer: null };
+  _haCamLive = live;
+  if (cfg && cfg.dataChannel) pc.createDataChannel(cfg.dataChannel);
+  pc.addTransceiver('audio', { direction: 'recvonly' });
+  pc.addTransceiver('video', { direction: 'recvonly' });
+  pc.ontrack = e => {
+    if (_haCamLive !== live) return;
+    video.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
+    video.play().catch(() => {});
+    haCamLiveNote('');
+  };
+  const sendCandidate = c => haLiveSend({ type: 'camera/webrtc/candidate', entity_id: id, session_id: live.sessionId, candidate: c });
+  pc.onicecandidate = e => {
+    if (!e.candidate || !e.candidate.candidate) return;
+    const c = e.candidate.toJSON();
+    if (live.sessionId) sendCandidate(c); else live.queued.push(c);
+  };
+  pc.onconnectionstatechange = () => {
+    if (_haCamLive === live && ['failed', 'disconnected'].includes(pc.connectionState)) haCamLiveNote('The live view dropped. Tap the camera again to retry.');
+  };
+
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  if (_haCamLive !== live) return;
+  live.subId = haLiveSend({ type: 'camera/webrtc/offer', entity_id: id, offer: offer.sdp }, async m => {
+    if (_haCamLive !== live) return;
+    if (m.type === 'result') {
+      if (!m.success) haCamLiveNote("Couldn't start live view. " + ((m.error && m.error.message) || ''));
+      return;
+    }
+    const ev = m.event || {};
+    try {
+      if (ev.type === 'session') {
+        live.sessionId = ev.session_id;
+        live.queued.splice(0).forEach(sendCandidate);
+      } else if (ev.type === 'answer') {
+        await pc.setRemoteDescription({ type: 'answer', sdp: ev.answer });
+      } else if (ev.type === 'candidate' && ev.candidate) {
+        await pc.addIceCandidate(ev.candidate);
+      } else if (ev.type === 'error') {
+        haCamLiveNote("Couldn't start live view. " + (ev.message || ''));
+      }
+    } catch (e) {
+      logError('Home view live camera', e);
+    }
+  });
+  if (!live.subId) { haCamLiveNote("There's no live connection to Home Assistant right now."); return; }
+  // Nest streams cost an API call each and expire anyway; don't leave one playing on the wall.
+  live.timer = setTimeout(() => { if (_haCamLive === live) closeHaCamZoom(); }, HA_CAM_LIVE_MS);
+}
+
+function haStopCamLive() {
+  const live = _haCamLive;
+  if (!live) return;
+  _haCamLive = null;
+  clearTimeout(live.timer);
+  if (live.subId) {
+    delete _haLiveHandlers[live.subId];
+    haLiveSend({ type: 'unsubscribe_events', subscription: live.subId });   // HA closes the camera session
+  }
+  try { live.pc.close(); } catch {}
+  const video = document.getElementById('haCamZoomVideo');
+  if (video) { video.pause(); video.srcObject = null; }
 }
 
 // ── Gestures and wiring ──
