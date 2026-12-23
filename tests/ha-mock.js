@@ -252,6 +252,25 @@ function wsCommand(sock, msg) {
     case 'config/device_registry/list': return ok(DEVICES);
     case 'config/entity_registry/list_for_display':
       return ok({ entity_categories: { 0: 'config', 1: 'diagnostic' }, entities: ENTITY_REG });
+    // Cameras: the driveway has stills (HLS); the doorbell is WebRTC only, like Nest's newer ones.
+    case 'camera/capabilities':
+      return ok({ frontend_stream_types: msg.entity_id === 'camera.front_door' ? ['web_rtc'] : ['hls'] });
+    case 'camera/webrtc/get_client_config':
+      return ok({ configuration: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }, dataChannel: 'dataSendChannel' });
+    case 'camera/webrtc/offer': {
+      // Signalling only: there's no real camera to answer with video.
+      ok(null);
+      const ev = event => wsSend(sock, { id: msg.id, type: 'event', event });
+      ev({ type: 'session', session_id: 'mock-session' });
+      ev({ type: 'answer', answer: 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=mock\r\nt=0 0\r\n' });
+      console.log(`  camera/webrtc/offer ${msg.entity_id}`);
+      return;
+    }
+    case 'camera/webrtc/candidate': return ok(null);
+    case 'unsubscribe_events':
+      subscribers.forEach(sub => { if (sub.sock === sock && sub.id === msg.subscription) subscribers.delete(sub); });
+      console.log(`  unsubscribe_events ${msg.subscription}`);
+      return ok(null);
     case 'subscribe_events':
       if (msg.event_type !== 'state_changed') break;
       subscribers.add({ sock, id: msg.id });

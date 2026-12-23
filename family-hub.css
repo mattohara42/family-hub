@@ -5008,7 +5008,19 @@ html:not(.touch-input) .ha-step:hover { border-color: var(--accent); }
   background: var(--modal-scrim);
   cursor: zoom-out;
 }
-.ha-cam-zoom img { max-width: 100%; max-height: calc(100% - 48px); border-radius: var(--radius); }
+.ha-cam-zoom img, .ha-cam-zoom video { max-width: 100%; max-height: calc(100% - 48px); border-radius: var(--radius); }
+.ha-cam-zoom video { width: min(100%, 1280px); aspect-ratio: 16 / 9; background: #000; }
+.ha-cam-zoom-note { color: var(--muted); font-size: var(--text-sm); }
+/* Nest's WebRTC-only cameras have no still: the tile offers a live view instead */
+.ha-cam.is-live-only {
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+.ha-cam-live-hint {
+  display: inline-flex; align-items: center; gap: 8px;
+  color: var(--text); font-size: var(--text-md); font-weight: var(--weight-semi);
+}
+.ha-cam-live-hint .ic { width: 22px; height: 22px; }
 .ha-cam-zoom-name { color: var(--text); font-size: var(--text-md); font-weight: var(--weight-semi); }
 
 /* Right-edge handle: drag left (or tap) to open the Home view */
