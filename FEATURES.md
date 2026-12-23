@@ -1018,7 +1018,7 @@ Two more mobile-only fixes in that same override block (2026-09-24): `#eventEdit
 
 **Overview:** Shows and controls a hand-picked allowlist of Home Assistant entities (lights, switches, fans, locks, sensors, thermostats) from a sidebar card, over HA's REST API. Off by default; useless until configured.
 
-**The constraint:** the hub is served over HTTPS, so it cannot call a plain `http://` LAN address (mixed content, and our own `connect-src`). Home Assistant needs a real HTTPS URL. The shipped setup uses Tailscale Serve (`https://<host>.<tailnet>.ts.net`), which the blanket `https:` in the CSP already permits. HA also rejects cross-origin browser calls unless the page's origin is in `http.cors_allowed_origins`. See `family-hub-setup.md` Step 6 and `docs/plans/2026-09-07-001-feat-home-assistant-integration-plan.md`.
+**The constraint:** the hub is served over HTTPS, so it cannot call a plain `http://` LAN address (mixed content, and our own `connect-src`). Home Assistant needs a real HTTPS URL. The shipped setup uses Tailscale Serve (`https://<host>.<tailnet>.ts.net`), which the blanket `https:` in the CSP already permits. HA also rejects cross-origin browser calls unless the page's origin is in its CORS allowed origins (Settings → System → Network → HTTP server since HA 2026.8, which ignores the old `http:` YAML once migrated), and answers 400 through a proxy it doesn't trust. See `family-hub-setup.md` Step 6 and `docs/plans/2026-09-07-001-feat-home-assistant-integration-plan.md`.
 
 **State:**
 ```js
