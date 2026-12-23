@@ -5007,12 +5007,17 @@ html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
   touch-action: manipulation;
   transition: background .3s ease, box-shadow .3s ease, transform .15s ease;
 }
-/* A lit room rises off the panel and glows in the color of its own lights,
-   stronger the more of them are on (--room-on, 0 to 1). */
+/* Each room has its own color (--room, from haRoomColors(), with --room-ink
+   the text color that reads on it). A lit room rises off the panel washed in
+   that color, stronger the more of its lights are on (--room-on, 0 to 1). If
+   its lights are set to a real color, that color glows in from the corner
+   (--room-glow). A dark room stays sunk and gray. */
 .ha-rtile.has-on {
-  background: var(--card-bg);
-  border-color: color-mix(in srgb, var(--room-glow) 35%, var(--card-border));
-  box-shadow: var(--card-shadow), 0 10px 28px -14px color-mix(in srgb, var(--room-glow) 70%, transparent);
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--room, var(--accent)) calc(14% + var(--room-on, 1) * 22%), var(--card-bg)) 0%,
+                            color-mix(in srgb, var(--room, var(--accent)) 6%, var(--card-bg)) 75%);
+  border-color: color-mix(in srgb, var(--room, var(--accent)) 45%, var(--card-border));
+  box-shadow: var(--card-shadow), 0 12px 26px -16px color-mix(in srgb, var(--room, var(--accent)) 80%, transparent);
 }
 .ha-rtile.has-on::before {
   content: '';
@@ -5020,10 +5025,9 @@ html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background:
-    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--room-glow) calc(10% + var(--room-on, 1) * 32%), transparent) 0%, transparent 62%),
-    radial-gradient(80% 70% at 0% 100%, color-mix(in srgb, var(--room-glow) calc(var(--room-on, 1) * 12%), transparent) 0%, transparent 70%);
+  background: radial-gradient(90% 80% at 100% 0%, color-mix(in srgb, var(--room-glow, transparent) 45%, transparent) 0%, transparent 65%);
 }
+.ha-rtile:not(.has-on) .ha-rtile-name { color: var(--muted); }
 .ha-rtile.is-wide { grid-column: span 2; }
 .ha-rtile.is-loose { border-style: dashed; }
 html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
@@ -5038,10 +5042,12 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   color: var(--muted);
 }
 .ha-rtile-icon .ic { width: 24px; height: 24px; }
+.ha-rtile-icon { border: 1.5px solid color-mix(in srgb, var(--room, var(--muted)) 55%, transparent); color: var(--room, var(--muted)); background: transparent; }
 .ha-rtile.has-on .ha-rtile-icon {
-  background: color-mix(in srgb, var(--room-glow) 28%, var(--card-bg));
-  color: var(--text);
-  box-shadow: 0 0 18px -4px color-mix(in srgb, var(--room-glow) 80%, transparent);
+  background: var(--room, var(--accent));
+  border-color: transparent;
+  color: var(--room-ink, var(--bg));
+  box-shadow: 0 6px 14px -6px var(--room, var(--accent));
 }
 .ha-rtile-titles { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .ha-rtile-name {
@@ -5104,14 +5110,16 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   border-radius: 50%;
   background: color-mix(in srgb, var(--muted) 45%, transparent);
 }
+.ha-lpill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ha-lpill.on {
   color: var(--text);
-  border-color: color-mix(in srgb, var(--pill-dot, var(--room-glow)) 45%, var(--card-border));
-  background: color-mix(in srgb, var(--pill-dot, var(--room-glow)) 14%, var(--card-bg));
+  border-color: color-mix(in srgb, var(--room, var(--accent)) 40%, var(--card-border));
+  background: color-mix(in srgb, var(--room, var(--accent)) 16%, var(--card-bg));
 }
 .ha-lpill.on::before {
-  background: var(--pill-dot, var(--room-glow));
-  box-shadow: 0 0 8px var(--pill-dot, var(--room-glow));
+  flex: 0 0 auto;
+  background: var(--pill-dot, var(--room, var(--accent)));
+  box-shadow: 0 0 8px var(--pill-dot, var(--room, var(--accent)));
 }
 .ha-lpill-more { padding: 0 12px; font-weight: var(--weight-semi); }
 
@@ -5146,6 +5154,12 @@ html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent
   touch-action: manipulation;
 }
 .ha-rtile-power .ic { width: 24px; height: 24px; }
+.ha-rtile .ha-rtile-power.on {
+  background: var(--room, var(--accent));
+  border-color: var(--room, var(--accent));
+  color: var(--room-ink, var(--bg));
+  box-shadow: 0 6px 16px -6px var(--room, var(--accent));
+}
 .ha-rtile-power.on {
   background: var(--accent);
   border-color: var(--accent);
