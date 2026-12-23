@@ -9413,7 +9413,8 @@ function haFitRooms() {
   }
   const tight = fit.tileH < HA_TILE_MIN_H || fit.tileW < HA_TILE_MIN_W;
   grid.classList.toggle('is-tight', tight);
-  grid.style.setProperty('--ha-cols', String(tight ? Math.max(1, Math.floor(r.width / 260)) : fit.cols));
+  // Scrolling: as many columns as fit about 170px tiles, so a phone gets two.
+  grid.style.setProperty('--ha-cols', String(tight ? Math.max(1, Math.min(fit.cols || 4, Math.floor(r.width / 170))) : fit.cols));
   grid.style.setProperty('--ha-rows', String(fit.rows));
 }
 

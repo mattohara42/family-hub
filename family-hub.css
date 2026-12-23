@@ -6987,3 +6987,38 @@ html.wall-display .assistant-confirm-actions .btn { min-width: 88px; min-height:
 @media (max-width: 640px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
   body.theme-glass { --col-radius: 12px; }
 }
+
+/* The Home view on a phone: the one-screen fit gives way to scrolling. The
+   hero cards wrap, the status chips scroll sideways in one row, and the
+   rooms sit two to a row (haFitRooms() sets the columns from the width). */
+@media (max-width: 640px), (max-height: 500px) and (orientation: landscape) and (pointer: coarse) {
+  .ha-view-body.is-compact { overflow-y: auto; overscroll-behavior: contain; gap: 12px; }
+  .ha-hero { flex-wrap: wrap; gap: 10px; }
+  .ha-hero-card { flex: 1 1 140px; min-width: 0; padding: 10px 14px 12px; }
+  .ha-hero-lights { min-width: 0; }
+  .ha-hero-big { font-size: 2.4rem; }
+  .ha-hero-icon .ic { width: 64px; height: 64px; }
+  .ha-strip {
+    flex: 1 1 100%;
+    flex-wrap: nowrap;
+    max-height: none;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 2px;
+  }
+  .ha-schip { flex: 0 0 auto; min-height: 48px; }
+  .ha-roomgrid, .ha-roomgrid.is-tight {
+    flex: 0 0 auto;
+    overflow: visible;
+    grid-template-rows: none;
+    grid-auto-rows: minmax(150px, auto);
+    gap: 10px;
+  }
+  .ha-rtile { padding: 12px; gap: 8px; }
+  .ha-rtile-icon { width: 36px; height: 36px; border-radius: 11px; }
+  .ha-rtile-icon .ic { width: 20px; height: 20px; }
+  .ha-rtile-meta { font-size: var(--text-lg); }
+  .ha-rtile-power { width: 44px; height: 44px; }
+  .ha-lpill, .ha-lpill-more { height: 34px; padding: 0 10px 0 9px; }
+  .ha-sheet { padding: 8px; }
+}
