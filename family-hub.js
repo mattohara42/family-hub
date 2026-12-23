@@ -8835,7 +8835,8 @@ function haBuildRegistry(areas, floors, devices, display) {
 function haShortName(name, room) {
   const n = String(name || ''), r = String(room || '').trim();
   if (!r || n.length <= r.length + 1) return n;
-  if (n.slice(0, r.length).toLowerCase() !== r.toLowerCase()) return n;
+  const fold = s => s.toLowerCase().replace(/[’‘`]/g, "'");   // "Boys' Room" names under a "Boys’ Room" area
+  if (fold(n.slice(0, r.length)) !== fold(r)) return n;
   if (!/^[\s:–—-]/.test(n.slice(r.length))) return n;   // "Kitchenette" isn't in "Kitchen"
   const rest = n.slice(r.length).replace(/^[\s:–—-]+/, '');
   return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : n;
@@ -8926,8 +8927,11 @@ function haApplianceChips(ids, reg, states) {
     const statusId = list.find(id => haEntityDomain(id) === 'sensor' && /current_status|run_state|operation|status$/.test(id));
     const leftId = list.find(id => haEntityDomain(id) === 'sensor' && /remain/.test(id));
     const st = statusId && states[statusId];
-    const word = st && st.state && !['unknown', 'unavailable'].includes(st.state)
-      ? String(st.state).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : '';
+    const raw = st && st.state;
+    const word = !raw || raw === 'unknown' ? ''
+      : raw === 'unavailable' ? 'Offline'
+      : raw === 'power_off' ? 'Off'
+      : String(raw).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
     let left = '';
     const lt = leftId && states[leftId];
     if (lt && Number.isFinite(Number(lt.state)) && Number(lt.state) > 0) {
@@ -9286,7 +9290,9 @@ function haStripHtml(s, byName) {
     const cur = a.current_temperature != null ? `${a.current_temperature}°` : '';
     const doing = a.hvac_action || st.state;
     const tone = doing === 'heating' ? 'heat' : doing === 'cooling' ? 'cool' : '';
-    out.push(haChip({ icon: '🌡️', name: name(id), value: haIsLive(st) ? (cur + set) || haHvacLabel(st.state) : 'Offline', tone: haIsLive(st) ? tone : 'warn', act: 'sheet', eid: id }));
+    const area = haReg && haReg.areas.find(x => x.id === haReg.areaOf[id]);
+    const room = area && area.name;
+    out.push(haChip({ icon: '🌡️', name: room || name(id), value: haIsLive(st) ? (cur + set) || haHvacLabel(st.state) : 'Offline', tone: haIsLive(st) ? tone : 'warn', act: 'sheet', eid: id }));
   });
   sorted(s.camera).forEach(id => out.push(haChip({ icon: '📹', name: name(id), value: haCamIsLiveOnly(id) ? 'Live' : '', act: 'cam', eid: id })));
   sorted(s.door).forEach(id => {
@@ -9333,8 +9339,10 @@ function haRoomTile(room) {
   const on = lights.filter(id => haAll[id].state === 'on').length;
   const others = room.ids.filter(id => haEntityDomain(id) !== 'light');
   const othersOn = others.filter(id => ['on', 'playing', 'open'].includes(haAll[id] && haAll[id].state)).length;
+  const offline = room.ids.filter(id => haEntityDomain(id) === 'light' && !haIsLive(haAll[id])).length;
   const sum = lights.length
     ? (on ? `${on} of ${lights.length} light${lights.length === 1 ? '' : 's'} on` : lights.length === 1 ? 'Light off' : 'Lights off')
+    : offline ? (offline === 1 ? 'Light offline' : `${offline} lights offline`)
     : `${room.ids.length} device${room.ids.length === 1 ? '' : 's'}`;
   const extra = othersOn ? ` · ${othersOn} more on` : '';
   const meta = [room.temp, room.humid].filter(Boolean).join(' · ');
