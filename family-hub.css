@@ -4782,6 +4782,79 @@ html:not(.touch-input) .ha-btn:hover:not(:disabled) { background: var(--accent);
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 12px;
 }
+/* Rooms (from Home Assistant's Areas). Each room is a card holding its own
+   smaller tiles; the card lights up a little when any light in it is on. */
+.ha-view-hint { margin: 0 0 12px; color: var(--muted); font-size: var(--text-sm); }
+.ha-rooms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.ha-room {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  background: var(--well-bg, var(--card-bg));
+  box-shadow: var(--well-shadow, none);
+  border: var(--card-border-width, 1px) solid var(--card-border);
+  border-radius: calc(var(--radius) + 4px);
+  transition: border-color .2s ease, background .2s ease;
+}
+.ha-room.has-on {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--card-border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--well-bg, var(--card-bg)));
+}
+.ha-room-head { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 2px; }
+.ha-room-title { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ha-room-name {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semi);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ha-room-sum { color: var(--muted); font-size: var(--text-sm); }
+.ha-room.has-on .ha-room-sum { color: var(--text); }
+.ha-room-meta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}
+.ha-room-all {
+  flex: 0 0 auto;
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--chip-radius);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semi);
+  padding: 8px 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
+.ha-room-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+}
+.ha-room-grid .ha-tile { padding: 12px 14px; gap: 8px; }
+.ha-room-grid .ha-tile-name { font-size: var(--text-sm); }
+.ha-room-grid .ha-tile-media, .ha-room-grid .ha-tile-cover { grid-column: span 2; }
+@media (max-width: 520px) {
+  .ha-room-grid .ha-tile-media, .ha-room-grid .ha-tile-cover { grid-column: auto; }
+}
+#haViewAllOffBtn.armed {
+  background: var(--status-watch);
+  border-color: var(--status-watch);
+  color: var(--status-ink);
+}
+
 /* Thermostats and cameras need the room */
 .ha-tile-climate, .ha-tile-camera { grid-column: span 2; }
 @media (max-width: 520px) {

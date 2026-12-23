@@ -8676,6 +8676,29 @@ const HA_MP_PAUSE = 1, HA_MP_TURN_ON = 128, HA_MP_TURN_OFF = 256, HA_MP_PLAY = 1
 // cover supported_features bit for stop
 const HA_COVER_STOP = 8;
 
+// Rooms come from Home Assistant's own Areas (and Floors, if set), read over
+// its WebSocket API: REST has no area endpoint, and its template endpoint is
+// admin-only while the panel's token isn't. Area order is the order set in
+// HA's Areas page. House-wide things (thermostats, locks, cameras, the garage
+// door) sit in their own band above the rooms, whatever room they're in.
+const HA_HOUSE_DOMAINS = ['climate', 'lock', 'camera'];
+const HA_ROOM_DOMAINS  = ['light', 'fan', 'switch', 'input_boolean', 'media_player', 'cover'];
+const HA_HOUSE_COVERS  = ['garage', 'gate'];   // cover device_class values that read as house-wide
+const HA_REG_MAX_AGE_MS = 10 * 60000;          // re-read areas this often while the view is open
+const HA_LIVE_RENDER_MS = 250;                 // batch a burst of state changes into one render
+const HA_ALL_OFF_ARM_MS = 3000;                // "All lights off" needs a second tap inside this window
+
+let haReg      = null;  // { areas, floors, areaOf, skip } from haBuildRegistry(), or null
+let haRegAt    = 0;
+let haRegErr   = '';
+let _haLive    = null;  // the open WebSocket while the view is up
+let _haLiveOk  = false; // subscribed to state changes: the poll can rest
+let _haLiveRetryAt = 0; // after a failed connect, wait before trying again
+let _haLiveRender = null;
+let _haAllOffArmed = false;
+let _haAllOffTimer = null;
+let _haRoomCtx = '';    // the room being rendered, so tile names can drop it ("Kitchen Ceiling" → "Ceiling")
+
 let haViewOpen      = false;
 let haViewEdit      = false;
 let haAll           = {};   // entity_id → state object, from the last GET /api/states
@@ -8756,6 +8779,93 @@ function haSupports(st, bit) {
   return (f & bit) === bit;
 }
 
+/** Home Assistant's WebSocket address for a base URL: https → wss, http → ws. */
+function haWsUrl(baseUrl) {
+  return String(baseUrl || '').replace(/^http/i, 'ws').replace(/\/+$/, '') + '/api/websocket';
+}
+
+/**
+ * Turn the four registry lists into what the view needs: each entity's area
+ * (its own, else its device's) and the entities to leave out (config and
+ * diagnostic entities, and ones hidden in HA).
+ */
+function haBuildRegistry(areas, floors, devices, display) {
+  const devArea = {};
+  (devices || []).forEach(d => { if (d && d.id) devArea[d.id] = d.area_id || null; });
+  const areaOf = {};
+  const skip = new Set();
+  ((display && display.entities) || []).forEach(e => {
+    if (!e || !e.ei) return;
+    if (e.ec != null || e.hb) skip.add(e.ei);
+    const a = e.ai || (e.di ? devArea[e.di] : null);
+    if (a) areaOf[e.ei] = a;
+  });
+  return {
+    areas: (areas || []).map(a => ({ id: a.area_id, name: a.name, floor: a.floor_id || null })),
+    floors: (floors || []).map(f => ({ id: f.floor_id, name: f.name })),   // HA's own floor order
+    areaOf,
+    skip,
+  };
+}
+
+/** Drop a leading room name from an entity's name: "Kitchen Ceiling" in Kitchen → "Ceiling". */
+function haShortName(name, room) {
+  const n = String(name || ''), r = String(room || '').trim();
+  if (!r || n.length <= r.length + 1) return n;
+  if (n.slice(0, r.length).toLowerCase() !== r.toLowerCase()) return n;
+  if (!/^[\s:–—-]/.test(n.slice(r.length))) return n;   // "Kitchenette" isn't in "Kitchen"
+  const rest = n.slice(r.length).replace(/^[\s:–—-]+/, '');
+  return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : n;
+}
+
+/** Is this entity one of the house-wide band's (thermostat, lock, camera, garage door)? */
+function haIsHouseWide(id, st) {
+  const d = haEntityDomain(id);
+  if (HA_HOUSE_DOMAINS.includes(d)) return true;
+  return d === 'cover' && HA_HOUSE_COVERS.includes(st && st.attributes && st.attributes.device_class);
+}
+
+/**
+ * Lay the house out: { house, floors: [{ id, name, rooms: [{ id, name, ids, temp, humid }] }], loose }.
+ * `ids` are the entities to place (already filtered for pinned/hidden). Rooms
+ * keep HA's area order; a room with nothing to control is left out. `loose`
+ * is everything with no room yet. With no floors set, there is one unnamed floor.
+ */
+function haRoomPlan(ids, reg, states) {
+  const house = [], loose = [];
+  const byArea = {};
+  ids.forEach(id => {
+    if (reg.skip.has(id)) return;
+    const st = states[id];
+    if (haIsHouseWide(id, st)) { house.push(id); return; }
+    if (!HA_ROOM_DOMAINS.includes(haEntityDomain(id))) return;
+    const a = reg.areaOf[id];
+    if (a) (byArea[a] || (byArea[a] = [])).push(id); else loose.push(id);
+  });
+  // One temperature and humidity per room, from any sensor in it.
+  const climate = {};
+  Object.keys(states).forEach(id => {
+    if (haEntityDomain(id) !== 'sensor' || reg.skip.has(id)) return;
+    const a = reg.areaOf[id];
+    const st = states[id];
+    const dc = st && st.attributes && st.attributes.device_class;
+    if (!a || !['temperature', 'humidity'].includes(dc)) return;
+    const v = Number(st.state);
+    if (!Number.isFinite(v)) return;
+    const c = climate[a] || (climate[a] = {});
+    if (dc === 'temperature' && c.temp == null) c.temp = Math.round(v) + (st.attributes.unit_of_measurement || '°').replace(/^°[FC]$/, '°');
+    if (dc === 'humidity' && c.humid == null) c.humid = Math.round(v) + '%';
+  });
+  const room = a => ({ id: a.id, name: a.name, ids: byArea[a.id], ...(climate[a.id] || {}) });
+  const used = reg.areas.filter(a => byArea[a.id]);
+  const known = new Set(reg.floors.map(f => f.id));
+  const floors = reg.floors.map(f => ({ id: f.id, name: f.name, rooms: used.filter(a => a.floor === f.id).map(room) }))
+    .filter(f => f.rooms.length);
+  const other = used.filter(a => !a.floor || !known.has(a.floor)).map(room);
+  if (other.length) floors.push({ id: '', name: floors.length ? 'Other rooms' : '', rooms: other });
+  return { house, floors, loose };
+}
+
 // ── Open / close ──
 
 function openHaView() {
@@ -8771,6 +8881,7 @@ function openHaView() {
   markActivity();
   renderHaView();
   refreshHaView();
+  haLiveConnect();
   clearInterval(_haViewTimer);
   _haViewTimer = setInterval(haViewTick, HA_VIEW_POLL_MS);
 }
@@ -8780,6 +8891,7 @@ function closeHaView() {
   haViewOpen = false;
   clearInterval(_haViewTimer);
   _haViewTimer = null;
+  haLiveClose();
   closeHaCamZoom();
   if (haViewEdit) toggleHaViewEdit();
   if (!view) return;
@@ -8793,7 +8905,17 @@ function closeHaView() {
 function haViewTick() {
   if (!haViewOpen) return;
   if (Date.now() - _lastActivityTs > HA_VIEW_IDLE_MS) { closeHaView(); return; }
-  if (!document.hidden) refreshHaView();
+  if (document.hidden) return;
+  if (!_haLiveOk) refreshHaView();   // the live socket keeps states current on its own
+  if (!_haLive) haLiveConnect();
+}
+
+/** The view's refresh button: re-read rooms too, so a change made in HA's Areas page shows now. */
+function haRefreshAll() {
+  haRegAt = 0;
+  haLiveClose();
+  refreshHaView();
+  haLiveConnect();
 }
 
 /** Header button and edge handle follow the widget switch; the phone has the Lists sheet instead. */
@@ -8804,6 +8926,100 @@ function syncHaViewChrome() {
   if (btn)  btn.style.display  = (on && !isMobile) ? '' : 'none';
   if (edge) edge.style.display = (on && !isMobile) ? '' : 'none';
   if (!on && haViewOpen) closeHaView();
+}
+
+// ── Live connection ──
+// While the view is open, one WebSocket reads the rooms and then streams state
+// changes, so a light tapped here (or anywhere) shows its new state as soon as
+// the device reports it. If the socket can't open, the view falls back to the
+// REST poll and the old by-kind sections, and says why in the status line.
+
+function haLiveConnect() {
+  if (_haLive || Date.now() < _haLiveRetryAt || !haConfigured() || typeof WebSocket === 'undefined') return;
+  let ws;
+  try { ws = new WebSocket(haWsUrl(haConfig.baseUrl)); } catch (e) { haLiveFailed(e.message); return; }
+  _haLive = ws;
+  const needReg = !haReg || Date.now() - haRegAt > HA_REG_MAX_AGE_MS;
+  const lists = needReg ? {
+    1: 'config/area_registry/list',
+    2: 'config/floor_registry/list',
+    3: 'config/device_registry/list',
+    4: 'config/entity_registry/list_for_display',
+  } : {};
+  const got = {};
+  let nextId = 10;
+  const send = msg => { try { ws.send(JSON.stringify(msg)); } catch {} };
+  const timer = setTimeout(() => { if (!_haLiveOk) { ws.close(); haLiveFailed('timeout'); } }, HA_TIMEOUT_MS);
+
+  ws.onmessage = ev => {
+    let m;
+    try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === 'auth_required') { send({ type: 'auth', access_token: haToken }); return; }
+    if (m.type === 'auth_invalid')  { clearTimeout(timer); ws.close(); haLiveFailed('auth'); return; }
+    if (m.type === 'auth_ok') {
+      Object.entries(lists).forEach(([id, type]) => send({ id: Number(id), type }));
+      send({ id: nextId++, type: 'subscribe_events', event_type: 'state_changed' });
+      return;
+    }
+    if (m.type === 'result' && lists[m.id]) {
+      got[m.id] = m.success ? m.result : null;
+      if (Object.keys(got).length === Object.keys(lists).length) {
+        if (got[1] && got[4]) {
+          haReg = haBuildRegistry(got[1], got[2], got[3], got[4]);
+          haRegAt = Date.now();
+          haRegErr = '';
+        } else if (!haReg) {
+          haRegErr = "Home Assistant didn't share its rooms.";
+        }
+        renderHaView();
+      }
+      return;
+    }
+    if (m.type === 'result' && m.id >= 10) {
+      if (m.success) { clearTimeout(timer); _haLiveOk = true; renderHaView(); }
+      return;
+    }
+    if (m.type === 'event' && m.event && m.event.event_type === 'state_changed') {
+      const d = m.event.data || {};
+      if (!d.entity_id) return;
+      if (d.new_state) haAll[d.entity_id] = d.new_state; else delete haAll[d.entity_id];
+      if (haStates[d.entity_id] && d.new_state) haStates[d.entity_id] = d.new_state;
+      if (haPending[d.entity_id]) delete haPending[d.entity_id];
+      haViewUpdatedAt = Date.now();
+      clearTimeout(_haLiveRender);
+      _haLiveRender = setTimeout(renderHaView, HA_LIVE_RENDER_MS);
+    }
+  };
+  ws.onclose = () => {
+    clearTimeout(timer);
+    if (_haLive !== ws) return;     // closed on purpose, or already handled
+    const wasLive = _haLiveOk;
+    _haLive = null;
+    _haLiveOk = false;
+    if (!wasLive) haLiveFailed('closed');
+    else _haLiveRetryAt = Date.now() + HA_VIEW_POLL_MS;   // dropped (HA restarting?): try again soon
+  };
+  ws.onerror = () => { /* onclose follows; the poll takes over */ };
+}
+
+function haLiveFailed(why) {
+  _haLive = null;
+  _haLiveOk = false;
+  _haLiveRetryAt = Date.now() + 60000;
+  if (!haReg) {
+    haRegErr = why === 'auth' ? 'Home Assistant turned down the live connection.'
+      : "Couldn't open a live connection to Home Assistant, so rooms aren't shown.";
+    renderHaView();
+  }
+}
+
+function haLiveClose() {
+  const ws = _haLive;
+  _haLiveRetryAt = 0;
+  _haLive = null;
+  _haLiveOk = false;
+  clearTimeout(_haLiveRender);
+  if (ws) try { ws.close(); } catch {}
 }
 
 // ── Data ──
@@ -8837,7 +9053,7 @@ function renderHaView() {
 
   const status = document.getElementById('haViewStatus');
   if (status) {
-    status.textContent = haViewErr ? '' :
+    status.textContent = haViewErr ? '' : _haLiveOk ? 'Live' :
       haViewUpdatedAt ? 'Updated ' + new Date(haViewUpdatedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
   }
 
@@ -8862,19 +9078,92 @@ function renderHaView() {
   }
 
   const byName = (a, b) => haEntityName(a).localeCompare(haEntityName(b));
-  HA_VIEW_SECTIONS.forEach(sec => {
-    const ids = Object.keys(haAll)
-      .filter(id => sec.domains.includes(haEntityDomain(id)) && !pinnedSet.has(id))
-      .filter(id => haViewEdit || !hidden.has(id))
-      .sort(byName);
-    if (ids.length) parts.push(haViewSection(sec.title, ids.map(id => haTile(id, haAll[id], false)), sec.key));
-  });
+  const visible = Object.keys(haAll)
+    .filter(id => !pinnedSet.has(id))
+    .filter(id => haViewEdit || !hidden.has(id));
+
+  if (haReg) {
+    const plan = haRoomPlan(visible, haReg, haAll);
+    if (plan.house.length) {
+      const kind = id => ['climate', 'lock', 'cover', 'camera'].indexOf(haEntityDomain(id));
+      plan.house.sort((a, b) => kind(a) - kind(b) || byName(a, b));
+      parts.push(haViewSection('Around the house', plan.house.map(id => haTile(id, haAll[id], false)), 'house'));
+    }
+    plan.floors.forEach(f => {
+      parts.push(`<section class="ha-view-section ha-floor">
+        ${f.name ? `<h3 class="ha-view-section-title">${esc(f.name)}</h3>` : ''}
+        <div class="ha-rooms">${f.rooms.map(r => haRoomCard(r, byName)).join('')}</div>
+      </section>`);
+    });
+    if (plan.loose.length) {
+      const kind = id => HA_ROOM_DOMAINS.indexOf(haEntityDomain(id));
+      plan.loose.sort((a, b) => kind(a) - kind(b) || byName(a, b));
+      parts.push(`<section class="ha-view-section ha-sec-loose">
+        <h3 class="ha-view-section-title">No room yet</h3>
+        <p class="ha-view-hint">Give these a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh here.</p>
+        <div class="ha-grid">${plan.loose.map(id => haTile(id, haAll[id], false)).join('')}</div>
+      </section>`);
+    }
+  } else {
+    if (haRegErr) parts.push(`<p class="ha-view-hint">${esc(haRegErr)} Showing devices by kind instead.</p>`);
+    HA_VIEW_SECTIONS.forEach(sec => {
+      const ids = visible.filter(id => sec.domains.includes(haEntityDomain(id))).sort(byName);
+      if (ids.length) parts.push(haViewSection(sec.title, ids.map(id => haTile(id, haAll[id], false)), sec.key));
+    });
+  }
+  haSyncAllOffBtn(Object.keys(haAll));   // pinned lights count: Lights off turns them off too
 
   if (!parts.length || (parts.length === 1 && haViewErr)) {
     parts.push('<div class="ha-view-empty"><p>Nothing to show yet. Waiting for Home Assistant…</p></div>');
   }
   body.innerHTML = parts.join('');
   haRefreshCameraImages();
+}
+
+/** One room: its name, temperature, how many lights are on with an all on/off button, then its devices. */
+function haRoomCard(room, byName) {
+  const kind = id => HA_ROOM_DOMAINS.indexOf(haEntityDomain(id));
+  const ids = room.ids.slice().sort((a, b) => kind(a) - kind(b) || byName(a, b));
+  const lights = haRoomLights(room.id);   // pinned ones too: All off means every light in the room
+  const on = lights.filter(id => haAll[id].state === 'on').length;
+  const meta = [room.temp, room.humid].filter(Boolean).join(' · ');
+  const sum = !lights.length ? ''
+    : on ? `${on} of ${lights.length} light${lights.length === 1 ? '' : 's'} on`
+    : lights.length === 1 ? 'Light off' : 'Lights off';
+  const btn = lights.length > 1 || (lights.length && ids.length > 1)
+    ? `<button class="ha-room-all" data-act="roomall" data-svc="${on ? 'turn_off' : 'turn_on'}">${on ? 'All off' : 'All on'}</button>` : '';
+  _haRoomCtx = room.name;
+  const tiles = ids.map(id => haTile(id, haAll[id], false)).join('');
+  _haRoomCtx = '';
+  return `<section class="ha-room${on ? ' has-on' : ''}" data-area="${esc(room.id)}">
+    <header class="ha-room-head">
+      <div class="ha-room-title">
+        <h4 class="ha-room-name">${esc(room.name)}</h4>
+        ${sum ? `<span class="ha-room-sum">${esc(sum)}</span>` : ''}
+      </div>
+      ${meta ? `<span class="ha-room-meta">${esc(meta)}</span>` : ''}
+      ${btn}
+    </header>
+    <div class="ha-room-grid">${tiles}</div>
+  </section>`;
+}
+
+function haIsLive(st) { return !!st && !st.error && st.state !== 'unavailable' && st.state !== 'unknown'; }
+
+/** Lights among `ids` that are on, leaving out ones hidden here or in HA. */
+function haLightsOn(visible) {
+  return visible.filter(id => haEntityDomain(id) === 'light' && haAll[id] && haAll[id].state === 'on'
+    && !(haReg && haReg.skip.has(id)) && !(haConfig.hidden || []).includes(id));
+}
+
+function haSyncAllOffBtn(ids) {
+  const btn = document.getElementById('haViewAllOffBtn');
+  if (!btn) return;
+  const n = haLightsOn(ids).length;
+  if (!n && _haAllOffArmed) { _haAllOffArmed = false; clearTimeout(_haAllOffTimer); }
+  btn.style.display = n ? '' : 'none';
+  btn.classList.toggle('armed', _haAllOffArmed);
+  btn.innerHTML = icon('lightbulb', true) + (_haAllOffArmed ? 'Tap again for all off' : `Lights off (${n})`);
 }
 
 function haViewSection(title, tiles, key = 'pinned') {
@@ -8925,7 +9214,7 @@ function haTile(id, st, isPinned) {
 function haTileHead(id, sub) {
   return `<div class="ha-tile-head">
     <span class="ha-tile-icon">${HA_DOMAIN_ICONS[haEntityDomain(id)] || '•'}</span>
-    <span class="ha-tile-name">${esc(haEntityName(id))}</span>
+    <span class="ha-tile-name">${esc(_haRoomCtx ? haShortName(haEntityName(id), _haRoomCtx) : haEntityName(id))}</span>
   </div>${sub != null ? `<div class="ha-tile-sub">${esc(sub)}</div>` : ''}`;
 }
 
@@ -9169,6 +9458,57 @@ function haViewAction(act, id, el) {
   }
 }
 
+/** Several lights at once (a room's All on/off, or the whole house off), in one service call. */
+async function haLightsCall(ids, service) {
+  ids = ids.filter(id => !haPending[id]);
+  if (!ids.length) return;
+  ids.forEach(id => { haPending[id] = true; });
+  renderHaView();
+  try {
+    await haFetch(`/api/services/light/${service}`, { method: 'POST', body: JSON.stringify({ entity_id: ids }) });
+  } catch (e) {
+    ids.forEach(id => delete haPending[id]);
+    showToast('⚠️ ' + e.message, 5000);
+    renderHaView();
+    return;
+  }
+  // The live socket clears each light as it reports back; without it, re-read the house.
+  for (const delay of [1000, 4000]) {
+    await new Promise(r => setTimeout(r, delay));
+    if (!_haLiveOk) await refreshHaView();
+  }
+  ids.forEach(id => delete haPending[id]);
+  renderHaView();
+}
+
+/** Every working light in a room that isn't hidden, pinned ones included. */
+function haRoomLights(areaId) {
+  if (!haReg) return [];
+  const hidden = new Set(haConfig.hidden || []);
+  return Object.keys(haAll).filter(id => haEntityDomain(id) === 'light' && haReg.areaOf[id] === areaId
+    && !haReg.skip.has(id) && !hidden.has(id) && haIsLive(haAll[id]));
+}
+
+function haRoomAll(areaId, service) {
+  if (!['turn_on', 'turn_off'].includes(service)) return;
+  haLightsCall(haRoomLights(areaId), service);
+}
+
+/** The header's Lights off: two taps, since one would darken every room someone might be in. */
+function haAllLightsOff() {
+  const visible = Object.keys(haAll);
+  if (!_haAllOffArmed) {
+    _haAllOffArmed = true;
+    clearTimeout(_haAllOffTimer);
+    _haAllOffTimer = setTimeout(() => { _haAllOffArmed = false; renderHaView(); }, HA_ALL_OFF_ARM_MS);
+    renderHaView();
+    return;
+  }
+  _haAllOffArmed = false;
+  clearTimeout(_haAllOffTimer);
+  haLightsCall(haLightsOn(visible), 'turn_off');
+}
+
 function toggleHaHidden(id) {
   const hidden = new Set(haConfig.hidden || []);
   if (hidden.has(id)) hidden.delete(id); else hidden.add(id);
@@ -9213,6 +9553,11 @@ function setupHaView() {
   body.addEventListener('click', e => {
     const el = e.target.closest('[data-act]');
     if (!el || el.tagName === 'INPUT') return;
+    if (el.dataset.act === 'roomall') {
+      const room = el.closest('[data-area]');
+      if (room) haRoomAll(room.dataset.area, el.dataset.svc);
+      return;
+    }
     const tile = el.closest('[data-eid]');
     if (tile) haViewAction(el.dataset.act, tile.dataset.eid, el);
   });
