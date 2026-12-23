@@ -71,6 +71,20 @@ const states = {
   'sensor.kitchen_temp':    { state: '70.4', attributes: { friendly_name: 'Kitchen Temperature', device_class: 'temperature', unit_of_measurement: '°F' } },
   'sensor.bedroom_temp':    { state: '66.1', attributes: { friendly_name: 'Bedroom Temperature', device_class: 'temperature', unit_of_measurement: '°F' } },
   'sensor.bedroom_humidity':{ state: '41.6', attributes: { friendly_name: 'Bedroom Humidity', device_class: 'humidity', unit_of_measurement: '%' } },
+  // Room modes: Home Assistant scenes placed in a room.
+  'scene.kitchen_bright':   { state: new Date(Date.now() - 3600000).toISOString(), attributes: { friendly_name: 'Kitchen Bright' } },
+  'scene.kitchen_dinner':   { state: 'unknown', attributes: { friendly_name: 'Kitchen Dinner' } },
+  'scene.living_room_movie':{ state: 'unknown', attributes: { friendly_name: 'Living Room Movie' } },
+  'scene.living_room_reading':{ state: 'unknown', attributes: { friendly_name: 'Living Room Reading' } },
+  // The status strip: doors, windows, Nest Protects, LG laundry, a Roomba.
+  'binary_sensor.back_door':  { state: 'off', attributes: { friendly_name: 'Back Door', device_class: 'door' } },
+  'binary_sensor.office_window': { state: 'on', attributes: { friendly_name: 'Office Window', device_class: 'window' } },
+  'binary_sensor.hallway_smoke': { state: 'off', attributes: { friendly_name: 'Hallway Smoke', device_class: 'smoke' } },
+  'binary_sensor.hallway_co':    { state: 'off', attributes: { friendly_name: 'Hallway CO', device_class: 'carbon_monoxide' } },
+  'sensor.washer_current_status': { state: 'running', attributes: { friendly_name: 'Washer Current status', device_class: 'enum' } },
+  'sensor.washer_remaining_time': { state: '32', attributes: { friendly_name: 'Washer Remaining time', device_class: 'duration', unit_of_measurement: 'min' } },
+  'sensor.dryer_current_status':  { state: 'power_off', attributes: { friendly_name: 'Dryer Current status', device_class: 'enum' } },
+  'vacuum.roomba':           { state: 'docked', attributes: { friendly_name: 'Roomba', battery_level: 100, supported_features: 8192 | 4 | 16 } },
 };
 
 // Rooms, the way HA's registries describe them over the WebSocket API. The TV
@@ -88,7 +102,7 @@ const AREAS = [
   { area_id: 'primary_bedroom', name: 'Primary Bedroom', floor_id: 'upstairs' },
   { area_id: 'family_room', name: 'Family Room', floor_id: 'basement' },
 ];
-const DEVICES = [{ id: 'dev_tv', area_id: 'family_room' }];
+const DEVICES = [{ id: 'dev_tv', area_id: 'family_room' }, { id: 'dev_washer', name: 'Washer' }, { id: 'dev_dryer', name: 'Dryer' }];
 const ENTITY_REG = [
   { ei: 'light.kitchen', ai: 'kitchen' }, { ei: 'light.kitchen_island', ai: 'kitchen' },
   { ei: 'light.kitchen_pendants', ai: 'kitchen' }, { ei: 'switch.coffee_maker', ai: 'kitchen' },
@@ -101,6 +115,12 @@ const ENTITY_REG = [
   { ei: 'sensor.bedroom_temp', ai: 'primary_bedroom' }, { ei: 'sensor.bedroom_humidity', ai: 'primary_bedroom' },
   { ei: 'media_player.family_room_tv', di: 'dev_tv' }, { ei: 'light.family_room', ai: 'family_room' },
   { ei: 'sensor.outside_temp', ec: 1 },                                  // a diagnostic entity
+  { ei: 'scene.kitchen_bright', ai: 'kitchen' }, { ei: 'scene.kitchen_dinner', ai: 'kitchen' },
+  { ei: 'scene.living_room_movie', ai: 'living_room' }, { ei: 'scene.living_room_reading', ai: 'living_room' },
+  { ei: 'sensor.washer_current_status', di: 'dev_washer', pl: 'lg_thinq' },
+  { ei: 'sensor.washer_remaining_time', di: 'dev_washer', pl: 'lg_thinq' },
+  { ei: 'sensor.dryer_current_status', di: 'dev_dryer', pl: 'lg_thinq' },
+  { ei: 'vacuum.roomba', pl: 'roomba' },
 ];
 
 
@@ -109,6 +129,7 @@ const ENTITY_REG = [
 const SERVICE_RESULT = {
   turn_on: 'on', turn_off: 'off', lock: 'locked', unlock: 'unlocked',
   open_cover: 'open', close_cover: 'closed',
+  start: 'cleaning', pause: 'paused', return_to_base: 'returning',
 };
 
 // Services that change attributes rather than (or as well as) the state.
@@ -129,6 +150,7 @@ function applyService(id, service, data) {
     case 'media_play_pause': s.state = s.state === 'playing' ? 'paused' : 'playing'; return true;
     case 'stop_cover':       return true;
     case 'turn_on':
+      if (id.startsWith('scene.')) { s.state = new Date().toISOString(); return true; }   // a scene's state is its last use
       if (data.brightness_pct != null) a.brightness = Math.round(data.brightness_pct / 100 * 255);
       s.state = 'on';
       return true;
@@ -252,6 +274,25 @@ function wsCommand(sock, msg) {
     case 'config/device_registry/list': return ok(DEVICES);
     case 'config/entity_registry/list_for_display':
       return ok({ entity_categories: { 0: 'config', 1: 'diagnostic' }, entities: ENTITY_REG });
+    // Cameras: the driveway has stills (HLS); the doorbell is WebRTC only, like Nest's newer ones.
+    case 'camera/capabilities':
+      return ok({ frontend_stream_types: msg.entity_id === 'camera.front_door' ? ['web_rtc'] : ['hls'] });
+    case 'camera/webrtc/get_client_config':
+      return ok({ configuration: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }, dataChannel: 'dataSendChannel' });
+    case 'camera/webrtc/offer': {
+      // Signalling only: there's no real camera to answer with video.
+      ok(null);
+      const ev = event => wsSend(sock, { id: msg.id, type: 'event', event });
+      ev({ type: 'session', session_id: 'mock-session' });
+      ev({ type: 'answer', answer: 'v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=mock\r\nt=0 0\r\n' });
+      console.log(`  camera/webrtc/offer ${msg.entity_id}`);
+      return;
+    }
+    case 'camera/webrtc/candidate': return ok(null);
+    case 'unsubscribe_events':
+      subscribers.forEach(sub => { if (sub.sock === sock && sub.id === msg.subscription) subscribers.delete(sub); });
+      console.log(`  unsubscribe_events ${msg.subscription}`);
+      return ok(null);
     case 'subscribe_events':
       if (msg.event_type !== 'state_changed') break;
       subscribers.add({ sock, id: msg.id });
