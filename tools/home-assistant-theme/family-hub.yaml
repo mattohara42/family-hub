@@ -1,0 +1,81 @@
+# Family Hub theme for Home Assistant's own screens.
+# Colors come from hub-theme.css (Tactile, dark and light). Home Assistant
+# can't load the Hub's self-hosted fonts, so the font list falls back to the
+# system sans-serif unless Hanken Grotesk is installed on the device.
+# Install steps: README.md next to this file.
+
+Family Hub:
+  modes:
+    dark:
+      # Page and surfaces
+      primary-background-color: "#0f1117"
+      secondary-background-color: "#171823"
+      card-background-color: "#1e2030"
+      ha-card-background: "#1e2030"
+      divider-color: "rgba(160, 168, 220, 0.16)"
+      ha-card-border-color: "rgba(160, 168, 220, 0.16)"
+      ha-card-box-shadow: "0 4px 18px rgba(0, 0, 0, 0.45)"
+      # Text
+      primary-text-color: "#e8eaf6"
+      secondary-text-color: "#9da1b2"
+      disabled-text-color: "#6b6f80"
+      text-primary-color: "#ffffff"
+      # Accents and state
+      primary-color: "#6c8ef5"
+      accent-color: "#f5a623"
+      state-icon-color: "#9da1b2"
+      state-active-color: "#f5a623"
+      state-light-active-color: "#f5a623"
+      success-color: "#4caf82"
+      warning-color: "#f5a623"
+      error-color: "#e06c75"
+      # Top bar and sidebar
+      app-header-background-color: "#171823"
+      app-header-text-color: "#e8eaf6"
+      sidebar-background-color: "#171823"
+      sidebar-text-color: "#9da1b2"
+      sidebar-icon-color: "#9da1b2"
+      sidebar-selected-text-color: "#e8eaf6"
+      sidebar-selected-icon-color: "#6c8ef5"
+      # Inputs
+      input-fill-color: "#262a40"
+      mdc-text-field-fill-color: "#262a40"
+    light:
+      # Page and surfaces (the Hub's warm cream paper)
+      primary-background-color: "#f0f2f8"
+      secondary-background-color: "#efe7d7"
+      card-background-color: "#fbf8f1"
+      ha-card-background: "#fbf8f1"
+      divider-color: "rgba(70, 55, 30, 0.14)"
+      ha-card-border-color: "rgba(70, 55, 30, 0.14)"
+      ha-card-box-shadow: "0 3px 6px rgba(70, 55, 30, 0.08), 0 14px 30px rgba(70, 55, 30, 0.10)"
+      # Text
+      primary-text-color: "#1a1d2e"
+      secondary-text-color: "#595e6b"
+      disabled-text-color: "#8c909c"
+      text-primary-color: "#ffffff"
+      # Accents and state
+      primary-color: "#496af2"
+      accent-color: "#e08c10"
+      state-icon-color: "#595e6b"
+      state-active-color: "#e08c10"
+      state-light-active-color: "#e08c10"
+      success-color: "#2e9e68"
+      warning-color: "#e08c10"
+      error-color: "#d0404a"
+      # Top bar and sidebar
+      app-header-background-color: "#fbf8f1"
+      app-header-text-color: "#1a1d2e"
+      sidebar-background-color: "#efe7d7"
+      sidebar-text-color: "#595e6b"
+      sidebar-icon-color: "#595e6b"
+      sidebar-selected-text-color: "#1a1d2e"
+      sidebar-selected-icon-color: "#496af2"
+      # Inputs
+      input-fill-color: "#fffdf8"
+      mdc-text-field-fill-color: "#fffdf8"
+  # Shared by both modes
+  ha-card-border-radius: "16px"
+  ha-card-border-width: "1px"
+  ha-font-family-body: "'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+  ha-font-family-heading: "'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"

@@ -4,7 +4,7 @@
 |---|---|
 | **State** | active |
 | **Updated** | 2026-12-23 |
-| **Last change** | The Home view groups devices by the rooms and floors set in Home Assistant, updates live over HA's WebSocket, and has room All on/off buttons and a two-tap Lights off. Setup guide PR 184 merged. |
-| **Blocked on Matt** | Look at the Home view preview and say yes or changes to the rooms PR. Sort lights into rooms in Home Assistant (Settings → Areas, labels & zones). Earlier: check the pond's speed and sound on the wall panel. |
-| **Next** | After the rooms PR merges and is published, tune the Home view on his real devices (Nest camera snapshots, LG washer and dryer sensors, Tuya fan speeds). |
+| **Last change** | Home view rooms update merged (PR 185). Added a Home Assistant theme in the Hub's colors (`tools/home-assistant-theme/`). |
+| **Blocked on Matt** | Publish the Hub build on Netlify. Install the Home Assistant theme (README in `tools/home-assistant-theme/`). Sort lights into rooms in Home Assistant. Earlier: check the pond's speed and sound on the wall panel. |
+| **Next** | Live camera feeds in the Home view (Nest cameras give no stills), then tune it on his real devices. |
 | **Links** | Home view preview: https://claude.ai/artifact/FQfFUoip6DNu9JdLByWZ4q |
