@@ -155,7 +155,8 @@ function haBuildRegistry(areas, floors, devices, display) {
 function haShortName(name, room) {
   const n = String(name || ''), r = String(room || '').trim();
   if (!r || n.length <= r.length + 1) return n;
-  if (n.slice(0, r.length).toLowerCase() !== r.toLowerCase()) return n;
+  const fold = s => s.toLowerCase().replace(/[’‘`]/g, "'");   // "Boys' Room" names under a "Boys’ Room" area
+  if (fold(n.slice(0, r.length)) !== fold(r)) return n;
   if (!/^[\s:–—-]/.test(n.slice(r.length))) return n;   // "Kitchenette" isn't in "Kitchen"
   const rest = n.slice(r.length).replace(/^[\s:–—-]+/, '');
   return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : n;
@@ -226,8 +227,11 @@ function haApplianceChips(ids, reg, states) {
     const statusId = list.find(id => haEntityDomain(id) === 'sensor' && /current_status|run_state|operation|status$/.test(id));
     const leftId = list.find(id => haEntityDomain(id) === 'sensor' && /remain/.test(id));
     const st = statusId && states[statusId];
-    const word = st && st.state && !['unknown', 'unavailable'].includes(st.state)
-      ? String(st.state).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : '';
+    const raw = st && st.state;
+    const word = !raw || raw === 'unknown' ? ''
+      : raw === 'unavailable' ? 'Offline'
+      : raw === 'power_off' ? 'Off'
+      : String(raw).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
     let left = '';
     const lt = leftId && states[leftId];
     if (lt && Number.isFinite(Number(lt.state)) && Number(lt.state) > 0) {
@@ -447,7 +451,7 @@ test("haApplianceChips: one chip per device, with what it's doing and the time l
     "sensor.fridge_temp": { state: "37" },
   };
   const chips = haApplianceChips(Object.keys(states), reg, states);
-  a.deepEqual(chips.map(c => [c.name, c.word, c.left]), [["Washer", "Rinsing", "32 min left"], ["Dryer", "Power off", ""]]);
+  a.deepEqual(chips.map(c => [c.name, c.word, c.left]), [["Washer", "Rinsing", "32 min left"], ["Dryer", "Off", ""]]);
 });
 
 test("haFitGrid picks the split with the biggest tiles", () => {
@@ -455,4 +459,15 @@ test("haFitGrid picks the split with the biggest tiles", () => {
   a.deepEqual((({ cols, rows }) => ({ cols, rows }))(haFitGrid(12, 1880, 820)), { cols: 4, rows: 3 });
   a.equal(haFitGrid(1, 1880, 820).cols, 1);
   a.ok(haFitGrid(100, 1880, 820).tileH < 96);   // too many to read: the caller lets it scroll
+});
+
+test("haShortName treats straight and curly apostrophes as the same", () => {
+  a.equal(haShortName("Boys' Room Ceiling1", "Boys’ Room"), "Ceiling1");
+  a.equal(haShortName("Kate’s Room Lamp", "Kate's Room"), "Lamp");
+});
+
+test("haApplianceChips: an appliance Home Assistant can't reach reads Offline", () => {
+  const reg = haBuildRegistry([], [], [{ id: "w", name: "Washer" }], { entities: [{ ei: "sensor.washer_current_status", di: "w" }] });
+  const chips = haApplianceChips(["sensor.washer_current_status"], reg, { "sensor.washer_current_status": { state: "unavailable" } });
+  a.deepEqual(chips.map(c => [c.name, c.word]), [["Washer", "Offline"]]);
 });
