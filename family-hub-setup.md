@@ -291,7 +291,8 @@ therefore needs a real HTTPS URL, which is what Tailscale gives you for free.
 - A free Tailscale account
 
 Whichever machine you pick, install **Home Assistant OS** (not the Docker "Container" version).
-It includes the add-on store and built-in backups, both of which the steps below rely on.
+It includes the app store (called add-ons in older versions) and built-in backups, both of
+which the steps below rely on.
 
 ### 6a. Install Home Assistant
 
@@ -301,10 +302,15 @@ change with each release, so this guide doesn't copy them.
 
 #### Our setup: a Mac mini (Apple Silicon)
 
-We run Home Assistant OS in a **VirtualBox** virtual machine on an M4 Mac mini. VirtualBox is
-the route Home Assistant documents for Macs, so follow their
-[macOS page](https://www.home-assistant.io/installation/macos) for the click-by-click steps.
-In outline:
+We run Home Assistant OS in a virtual machine on an M4 Mac mini. Since December 2026 the
+easiest way is the **Home Assistant Installer** app
+([home-assistant.io/installer](https://www.home-assistant.io/installer/)), which creates a
+UTM virtual machine with its own address on your network and takes you straight to
+onboarding. That's what we use now. Home Assistant's announcement pitches the Mac version
+for trying Home Assistant out, so do the "stays on" settings below if you keep it.
+
+The older route, a **VirtualBox** virtual machine, is still on Home Assistant's
+[macOS page](https://www.home-assistant.io/installation/macos). In outline:
 
 1. Install VirtualBox, then download the **Apple Silicon** `.vdi.zip` image from that page and unzip it.
 2. Create a new Linux VM (Oracle Linux, ARM 64-bit) with **Use EFI** checked. Give it
@@ -323,7 +329,8 @@ A Mac only works as a Home Assistant host if it really stays on, so also do this
   hides this option while **FileVault** is on, and with FileVault on, a Mac that restarts after
   a power cut waits at the unlock screen with Home Assistant stopped. Decide which matters more
   to you on this machine.
-- **Start the VM at login** so it comes back by itself. Save this as
+- **Start the VM at login** so it comes back by itself. For the Installer's UTM machine, use
+  UTM's own settings for that; we haven't written those steps up yet. For VirtualBox, save this as
   `~/Library/LaunchAgents/io.home-assistant.vm.plist`:
 
   ```xml
@@ -351,12 +358,13 @@ A Mac only works as a Home Assistant host if it really stays on, so also do this
 macOS updates restart the Mac now and then. With the settings above, Home Assistant comes back
 on its own a minute or two later.
 
-When it's running, open `http://homeassistant.local:8123` from a computer on your home network
-and complete the onboarding wizard (create your admin account, set your location). Home
+When it's running, open `http://homeassistant.local` from a computer on your home network
+and complete the onboarding wizard. Since 2026.8, Home Assistant OS answers on port 80; an
+older install, or the Container version, answers on `:8123`. Finish the onboarding wizard (create your admin account, set your location). Home
 Assistant will auto-discover a lot of your house on its own, WiZ bulbs and Nest thermostats included.
 
-Install the **File editor** add-on (**Settings → Add-ons → Add-on store**). The YAML edits
-below are made with it.
+Install the **File editor** app (**Settings → Apps → App store**, or **Add-ons → Add-on store**
+in older versions). Step 6b's YAML edit is made with it.
 
 ### 6b. Turn down the disk writes (SD cards only)
 
@@ -374,6 +382,10 @@ on Home Assistant Green, or in a virtual machine.
 
 ### 6c. Get an HTTPS URL with Tailscale
 
+There are two ways. If the Home Assistant machine has its own Tailscale app (it runs the
+Tailscale add-on), use the steps right below. If Home Assistant runs in a virtual machine on a
+Mac that's already on your tailnet, skip to **Our setup: Tailscale Serve on the Mac**.
+
 1. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on
    **DNS → MagicDNS** and **DNS → HTTPS Certificates**.
 2. In Home Assistant, install the **Tailscale** add-on from the add-on store, start it, and
@@ -385,6 +397,24 @@ on Home Assistant Green, or in a virtual machine.
 Your Home Assistant URL is then something like `https://homeassistant.tail1234.ts.net/`.
 That's the base URL Family Hub will use. Test it in a browser on any device that's signed
 into your tailnet.
+
+#### Our setup: Tailscale Serve on the Mac
+
+Our Mac mini already shares other apps on our tailnet with `tailscale serve`, so it shares
+Home Assistant the same way, on a port of its own. On the Mac, with Home Assistant's address
+on your network in place of ours:
+
+```bash
+sudo tailscale serve --bg --https=8446 http://192.168.86.175:80
+```
+
+The base URL is then `https://<mac name>.<tailnet>.ts.net:8446`. If your Tailscale access
+rules list the ports each device may reach, add `8446` to the Mac's rule. In this setup the
+Mac is Home Assistant's proxy, so step 6d trusts the **Mac's** address on your home network.
+Reserve that address in your router, or 6d breaks the day it changes.
+
+Open the URL in a browser on a device on your tailnet. A **400 Bad Request** at this point is
+expected: Home Assistant is refusing a proxy it hasn't been told to trust yet. Step 6d fixes it.
 
 > ⚠️ **Do not use Tailscale Funnel.** Funnel publishes the URL to the open internet.
 > Serve keeps it private to your own devices, which is the whole point.
@@ -407,10 +437,30 @@ the VPN configuration it asks for. Phones allow one VPN at a time, so a work or 
 disconnects Tailscale while it's on. A guest phone on your wifi will *not* be able to use the
 widget. That's intentional.
 
-### 6d. Let Family Hub talk to Home Assistant (CORS)
+### 6d. Let Family Hub talk to Home Assistant (proxy and CORS)
 
-Home Assistant rejects browser requests from other websites unless you name them. Add this to
-`configuration.yaml`:
+Home Assistant needs two things before the Hub can talk to it. It has to trust the Tailscale
+proxy in front of it, and it has to accept requests from the Hub's website.
+
+**Home Assistant 2026.8 and later** keep these settings in the UI. Go to **Settings → System →
+Network**, then the **HTTP server** section:
+
+1. Turn on **Trust X-Forwarded-For**.
+2. Under **Trusted proxies**, add the proxy's address: `127.0.0.1` and `::1` for the Tailscale
+   add-on, or the Mac's address on your home network for Tailscale Serve on the Mac (6c).
+3. Under **CORS allowed origins**, add your Netlify URL, such as `https://your-site.netlify.app`,
+   with **no trailing slash and no path**. Add `http://localhost:8080` too only if you also run
+   Family Hub locally for development.
+4. Save. Home Assistant restarts and then asks you to **confirm** the new settings. Confirm
+   within 5 minutes, or it goes back to the old ones.
+
+If an older version had an `http:` block in `configuration.yaml`, Home Assistant imported it
+into this page on the upgrade and now **ignores** the block. A repair says so ("HTTP YAML
+configuration is ignored after migration"). Editing that block does nothing anymore, so check
+the values on the Network page, remove the block, and restart.
+
+**Older versions** take the same settings as YAML in `configuration.yaml`, then a restart
+(**Settings → System → ⏻ → Restart Home Assistant**):
 
 ```yaml
 http:
@@ -420,19 +470,11 @@ http:
     - ::1
   cors_allowed_origins:
     - https://your-site.netlify.app
-    - http://localhost:8080
 ```
 
-Use your real Netlify URL, with **no trailing slash and no path**. Keep the `localhost:8080`
-line only if you also run Family Hub locally for development.
-
-`trusted_proxies` is required whenever `use_x_forwarded_for` is on, because the Tailscale
-add-on forwards requests to Home Assistant from the same machine. Home Assistant refuses to
-start without it, and without both, every request looks like it came from `127.0.0.1` and the
-brute-force protection misbehaves. If the Tailscale add-on's documentation lists different
-proxy addresses, use those.
-
-Restart to apply: **Settings → System → ⏻ (top right) → Restart Home Assistant**.
+Trusting the proxy is required, not optional. Without it, Home Assistant answers every request
+through Tailscale with a 400, and if it trusted the header without knowing the proxy, every
+request would look like it came from the proxy and the brute-force protection would misbehave.
 
 ### 6e. Create a panel account and a token
 
@@ -496,11 +538,12 @@ that only lives on a dead disk doesn't help.
 
 | Problem | Fix |
 |---|---|
-| Widget says it can't reach Home Assistant | Two causes look identical to the browser. Check that both the Home Assistant machine and this device show as connected in the [Tailscale admin console](https://login.tailscale.com/admin/machines), then check that `cors_allowed_origins` lists this exact origin (scheme + host, no trailing slash) and that you restarted Home Assistant after editing it. |
+| Widget says it can't reach Home Assistant | Two causes look identical to the browser. Check that both the Home Assistant machine and this device show as connected in the [Tailscale admin console](https://login.tailscale.com/admin/machines), then check that **CORS allowed origins** (step 6d) lists this exact origin (scheme + host, no trailing slash) and that you confirmed the change after Home Assistant restarted. |
+| The ts.net address shows 400 Bad Request | Home Assistant doesn't trust the proxy yet. Check **Trust X-Forwarded-For** and **Trusted proxies** on the Network page (step 6d). On 2026.8 or later an `http:` block in `configuration.yaml` is ignored, so a change made there does nothing. If it still fails, **Settings → System → Logs** names the address the request came from; trust that one. |
 | "Home Assistant rejected the token" | The token was revoked, or copied short. Generate a new one (step 6e); it's only displayed once. |
 | "Entity not found" | The entity ID changed or has a typo. Look it up in **Developer Tools → States** and re-add it. |
 | Works on the panel but not on a phone | The phone isn't signed into the tailnet, or the token wasn't entered on that device. Both are per-device. |
-| Home Assistant won't start after editing YAML | Check **Settings → System → Logs**. Almost always indentation, or `use_x_forwarded_for` without `trusted_proxies`. |
+| Home Assistant won't start after editing YAML | Check **Settings → System → Logs**. Almost always indentation. |
 | Home Assistant gets slow after a few weeks | The recorder database is growing. On an SD card, confirm step 6b is in place, and consider moving to an SSD. |
 | Toggle flips back after a second | The device didn't actually change state. Some Z-Wave and Zigbee devices take several seconds; the widget re-checks twice before giving up. If it never takes, try the same control inside Home Assistant to see whether the problem is the hub or the device. |
 

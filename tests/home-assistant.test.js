@@ -58,7 +58,7 @@ function haNormalizeBaseUrl(raw) {
   try { u = new URL(s); } catch { return { error: "That doesn't look like a valid URL." }; }
   const isLocal = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
   if (u.protocol === 'http:' && !isLocal) {
-    return { error: "Family Hub is served over HTTPS, so the browser won't let it call a plain http:// address. Use the Tailscale https://….ts.net URL (setup guide, Step 6d)." };
+    return { error: "Family Hub is served over HTTPS, so the browser won't let it call a plain http:// address. Use the Tailscale https://….ts.net URL (setup guide, Step 6c)." };
   }
   return { url: s };
 }

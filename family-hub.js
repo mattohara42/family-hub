@@ -8373,7 +8373,7 @@ function haNormalizeBaseUrl(raw) {
   try { u = new URL(s); } catch { return { error: "That doesn't look like a valid URL." }; }
   const isLocal = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
   if (u.protocol === 'http:' && !isLocal) {
-    return { error: "Family Hub is served over HTTPS, so the browser won't let it call a plain http:// address. Use the Tailscale https://….ts.net URL (setup guide, Step 6d)." };
+    return { error: "Family Hub is served over HTTPS, so the browser won't let it call a plain http:// address. Use the Tailscale https://….ts.net URL (setup guide, Step 6c)." };
   }
   return { url: s };
 }
@@ -8408,12 +8408,12 @@ async function haFetch(path, opts = {}, creds = null) {
   } catch (e) {
     clearTimeout(t);
     if (e.name === 'AbortError') {
-      throw haErr('timeout', 'Home Assistant took too long to answer. Is the Pi awake?');
+      throw haErr('timeout', 'Home Assistant took too long to answer. Is the machine it runs on awake?');
     }
     // A CORS rejection and a dead host arrive as the same bare TypeError — the
     // browser deliberately won't say which — so the message names both causes.
     throw haErr('unreachable',
-      `Couldn't reach Home Assistant. Either it's offline (or Tailscale is down), or its cors_allowed_origins doesn't list ${location.origin}.`);
+      `Couldn't reach Home Assistant. Either it's offline (or Tailscale is down), or its CORS allowed origins (Settings → System → Network) don't list ${location.origin}.`);
   }
   clearTimeout(t);
   if (resp.status === 401 || resp.status === 403) {
