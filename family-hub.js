@@ -8304,7 +8304,7 @@ const HA_TOGGLE_DOMAINS = ['light', 'switch', 'fan', 'input_boolean'];
 const HA_DOMAIN_ICONS = {
   light: '💡', switch: '🔌', fan: '🌀', lock: '🔒', climate: '🌡️',
   sensor: '📊', binary_sensor: '📍', cover: '🪟', media_player: '📺',
-  input_boolean: '🎚️', person: '🧍', device_tracker: '📶',
+  input_boolean: '🎚️', person: '🧍', device_tracker: '📶', vacuum: '🤖', scene: '✨',
 };
 
 // ── Pure helpers (mirrored in tests/home-assistant.test.js) ──
@@ -8679,13 +8679,21 @@ const HA_COVER_STOP = 8;
 // Rooms come from Home Assistant's own Areas (and Floors, if set), read over
 // its WebSocket API: REST has no area endpoint, and its template endpoint is
 // admin-only while the panel's token isn't. Area order is the order set in
-// HA's Areas page. House-wide things (thermostats, locks, cameras, the garage
-// door) sit in their own band above the rooms, whatever room they're in.
-const HA_HOUSE_DOMAINS = ['climate', 'lock', 'camera'];
+// HA's Areas page. The layout fits one screen: a status strip (thermostats,
+// cameras, doors, smoke and CO, appliances, vacuums, whatever room they're in),
+// then one tile per room with its modes (HA scenes). A tap opens the sheet.
 const HA_ROOM_DOMAINS  = ['light', 'fan', 'switch', 'input_boolean', 'media_player', 'cover'];
 const HA_HOUSE_COVERS  = ['garage', 'gate'];   // cover device_class values that read as house-wide
+const HA_DOOR_CLASSES   = ['door', 'garage_door', 'opening'];   // binary_sensor classes shown as doors
+const HA_SAFETY_CLASSES = ['smoke', 'carbon_monoxide', 'gas', 'safety', 'moisture'];
+const HA_APPLIANCE_PLATFORMS = ['lg_thinq'];   // integrations whose devices get one strip chip each
+const HA_TILE_MIN_H = 96;   // room tiles shorter or narrower than these can't be read: the grid scrolls instead
+const HA_TILE_MIN_W = 220;
+const HA_TILE_SCENES = 3;   // modes (HA scenes) shown on a room tile; the rest are in its sheet
+const HA_SCENE_RECENT_MS = 12 * 3600000;   // a scene set within this long shows as the room's current mode
+const HA_LOOSE_ROOM = '__loose';   // the tile for devices with no room yet
 const HA_REG_MAX_AGE_MS = 10 * 60000;          // re-read areas this often while the view is open
-const HA_LIVE_RENDER_MS = 250;                 // batch a burst of state changes into one render
+const HA_LIVE_RENDER_MS = 400;                 // batch a burst of state changes into one render (gentle on the Pi)
 const HA_ALL_OFF_ARM_MS = 3000;                // "All lights off" needs a second tap inside this window
 
 let haReg      = null;  // { areas, floors, areaOf, skip } from haBuildRegistry(), or null
@@ -8698,6 +8706,10 @@ let _haLiveRender = null;
 let _haAllOffArmed = false;
 let _haAllOffTimer = null;
 let _haRoomCtx = '';
+let _haPlan = null;     // the last room layout: { plan, rooms }, for the sheet and room actions
+let _haSheet = null;    // what the sheet shows: { kind: 'room', id } | { kind: 'list', list } | { kind: 'entity', id }
+let _haCamAt = 0;       // when camera stills were last fetched
+let _haLists = {};      // strip groups a chip opens in the sheet (windows, smoke and CO, each appliance)
 let _haLiveNextId = 100;   // ids for haLiveSend(); 1-4 and 10 are the connect-time requests
 let _haLiveHandlers = {};  // request id → handler for its result and events
 const _haCamCaps = {};     // camera entity_id → its stream types (['web_rtc'], ['hls'], …)
@@ -8791,24 +8803,30 @@ function haWsUrl(baseUrl) {
 
 /**
  * Turn the four registry lists into what the view needs: each entity's area
- * (its own, else its device's) and the entities to leave out (config and
- * diagnostic entities, and ones hidden in HA).
+ * (its own, else its device's), its device and integration, device names, and
+ * the entities to leave out (config and diagnostic entities, and ones hidden in HA).
  */
 function haBuildRegistry(areas, floors, devices, display) {
-  const devArea = {};
-  (devices || []).forEach(d => { if (d && d.id) devArea[d.id] = d.area_id || null; });
-  const areaOf = {};
+  const devArea = {}, deviceName = {};
+  (devices || []).forEach(d => {
+    if (!d || !d.id) return;
+    devArea[d.id] = d.area_id || null;
+    deviceName[d.id] = d.name_by_user || d.name || '';
+  });
+  const areaOf = {}, deviceOf = {}, platform = {};
   const skip = new Set();
   ((display && display.entities) || []).forEach(e => {
     if (!e || !e.ei) return;
     if (e.ec != null || e.hb) skip.add(e.ei);
     const a = e.ai || (e.di ? devArea[e.di] : null);
     if (a) areaOf[e.ei] = a;
+    if (e.di) deviceOf[e.ei] = e.di;
+    if (e.pl) platform[e.ei] = e.pl;
   });
   return {
     areas: (areas || []).map(a => ({ id: a.area_id, name: a.name, floor: a.floor_id || null })),
     floors: (floors || []).map(f => ({ id: f.floor_id, name: f.name })),   // HA's own floor order
-    areaOf,
+    areaOf, deviceOf, platform, deviceName,
     skip,
   };
 }
@@ -8823,28 +8841,49 @@ function haShortName(name, room) {
   return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : n;
 }
 
-/** Is this entity one of the house-wide band's (thermostat, lock, camera, garage door)? */
-function haIsHouseWide(id, st) {
+/**
+ * Which status-strip group an entity belongs to, whatever room it's in, or ''
+ * if it belongs in a room: climate, camera, door (locks, door sensors, the
+ * garage door), window, safety (smoke, CO, gas, leaks: the Nest Protects),
+ * appliance (LG ThinQ, grouped by device) or vacuum (the Roombas).
+ */
+function haStatusKind(id, st, reg) {
   const d = haEntityDomain(id);
-  if (HA_HOUSE_DOMAINS.includes(d)) return true;
-  return d === 'cover' && HA_HOUSE_COVERS.includes(st && st.attributes && st.attributes.device_class);
+  const dc = st && st.attributes && st.attributes.device_class;
+  if (d === 'climate') return 'climate';
+  if (d === 'camera') return 'camera';
+  if (d === 'vacuum') return 'vacuum';
+  if (d === 'lock') return 'door';
+  if (d === 'cover' && HA_HOUSE_COVERS.includes(dc)) return 'door';
+  if (d === 'binary_sensor') {
+    if (HA_DOOR_CLASSES.includes(dc)) return 'door';
+    if (dc === 'window') return 'window';
+    if (HA_SAFETY_CLASSES.includes(dc)) return 'safety';
+  }
+  if (reg && HA_APPLIANCE_PLATFORMS.includes(reg.platform[id])) return 'appliance';
+  return '';
 }
 
 /**
- * Lay the house out: { house, floors: [{ id, name, rooms: [{ id, name, ids, temp, humid }] }], loose }.
- * `ids` are the entities to place (already filtered for pinned/hidden). Rooms
- * keep HA's area order; a room with nothing to control is left out. `loose`
- * is everything with no room yet. With no floors set, there is one unnamed floor.
+ * Lay the house out: { status: { climate, camera, door, window, safety, appliance, vacuum },
+ * floors: [{ id, name, rooms: [{ id, name, ids, scenes, temp, humid }] }], loose }.
+ * `ids` are the entities to place (already filtered for hidden). Rooms keep
+ * HA's area order; a room with nothing to control and no scenes is left out.
+ * `loose` is everything with no room yet. With no floors set, there is one
+ * unnamed floor.
  */
 function haRoomPlan(ids, reg, states) {
-  const house = [], loose = [];
-  const byArea = {};
+  const status = { climate: [], camera: [], door: [], window: [], safety: [], appliance: [], vacuum: [] };
+  const loose = [];
+  const byArea = {}, scenes = {};
   ids.forEach(id => {
     if (reg.skip.has(id)) return;
-    const st = states[id];
-    if (haIsHouseWide(id, st)) { house.push(id); return; }
-    if (!HA_ROOM_DOMAINS.includes(haEntityDomain(id))) return;
+    const kind = haStatusKind(id, states[id], reg);
+    if (kind) { status[kind].push(id); return; }
+    const d = haEntityDomain(id);
     const a = reg.areaOf[id];
+    if (d === 'scene') { if (a) (scenes[a] || (scenes[a] = [])).push(id); return; }
+    if (!HA_ROOM_DOMAINS.includes(d)) return;
     if (a) (byArea[a] || (byArea[a] = [])).push(id); else loose.push(id);
   });
   // One temperature and humidity per room, from any sensor in it.
@@ -8861,14 +8900,64 @@ function haRoomPlan(ids, reg, states) {
     if (dc === 'temperature' && c.temp == null) c.temp = Math.round(v) + (st.attributes.unit_of_measurement || '°').replace(/^°[FC]$/, '°');
     if (dc === 'humidity' && c.humid == null) c.humid = Math.round(v) + '%';
   });
-  const room = a => ({ id: a.id, name: a.name, ids: byArea[a.id], ...(climate[a.id] || {}) });
-  const used = reg.areas.filter(a => byArea[a.id]);
+  const room = a => ({ id: a.id, name: a.name, ids: byArea[a.id] || [], scenes: scenes[a.id] || [], ...(climate[a.id] || {}) });
+  const used = reg.areas.filter(a => byArea[a.id] || scenes[a.id]);
   const known = new Set(reg.floors.map(f => f.id));
   const floors = reg.floors.map(f => ({ id: f.id, name: f.name, rooms: used.filter(a => a.floor === f.id).map(room) }))
     .filter(f => f.rooms.length);
   const other = used.filter(a => !a.floor || !known.has(a.floor)).map(room);
   if (other.length) floors.push({ id: '', name: floors.length ? 'Other rooms' : '', rooms: other });
-  return { house, floors, loose };
+  return { status, floors, loose };
+}
+
+/**
+ * One chip per appliance device (LG's washer, dryer, …): its name, what it's
+ * doing, and the time left when it reports one. Each LG device has many
+ * entities; the one whose ID says current_status / run_state / operation is
+ * the doing, and a remaining-time sensor the time left.
+ */
+function haApplianceChips(ids, reg, states) {
+  const byDev = {};
+  ids.forEach(id => {
+    const dev = reg.deviceOf[id] || id;
+    (byDev[dev] || (byDev[dev] = [])).push(id);
+  });
+  return Object.entries(byDev).map(([dev, list]) => {
+    const statusId = list.find(id => haEntityDomain(id) === 'sensor' && /current_status|run_state|operation|status$/.test(id));
+    const leftId = list.find(id => haEntityDomain(id) === 'sensor' && /remain/.test(id));
+    const st = statusId && states[statusId];
+    const word = st && st.state && !['unknown', 'unavailable'].includes(st.state)
+      ? String(st.state).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : '';
+    let left = '';
+    const lt = leftId && states[leftId];
+    if (lt && Number.isFinite(Number(lt.state)) && Number(lt.state) > 0) {
+      const unit = (lt.attributes && lt.attributes.unit_of_measurement) || 'min';
+      const mins = unit === 'h' ? Number(lt.state) * 60 : unit === 's' ? Number(lt.state) / 60 : Number(lt.state);
+      left = `${Math.round(mins)} min left`;
+    } else if (lt && /^\d{4}-\d\d-\d\dT/.test(lt.state)) {
+      const mins = Math.round((Date.parse(lt.state) - Date.now()) / 60000);
+      if (mins > 0) left = `${mins} min left`;
+    }
+    const name = reg.deviceName[dev] || (st && st.attributes && st.attributes.friendly_name) || dev;
+    return { device: dev, name, word, left, ids: list };
+  }).filter(c => c.word || c.left);
+}
+
+/**
+ * Columns and rows for `n` room tiles in a W×H area, picking the split that
+ * gives the biggest tiles near a 1.7:1 shape. `tileH` lets the caller fall
+ * back to scrolling when even the best split is too small to read.
+ */
+function haFitGrid(n, W, H) {
+  if (!n || W <= 0 || H <= 0) return { cols: 1, rows: 1, tileW: W, tileH: H };
+  let best = null;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const tileW = W / cols, tileH = H / rows;
+    const size = Math.min(tileW / 1.7, tileH);
+    if (!best || size > best.size + 0.01) best = { cols, rows, tileW, tileH, size };
+  }
+  return { cols: best.cols, rows: best.rows, tileW: best.tileW, tileH: best.tileH };
 }
 
 // ── Open / close ──
@@ -8898,6 +8987,7 @@ function closeHaView() {
   _haViewTimer = null;
   haLiveClose();
   closeHaCamZoom();
+  closeHaSheet();
   if (haViewEdit) toggleHaViewEdit();
   if (!view) return;
   view.classList.remove('ha-dragging');
@@ -8992,8 +9082,9 @@ function haLiveConnect() {
       if (haStates[d.entity_id] && d.new_state) haStates[d.entity_id] = d.new_state;
       if (haPending[d.entity_id]) delete haPending[d.entity_id];
       haViewUpdatedAt = Date.now();
-      clearTimeout(_haLiveRender);
-      _haLiveRender = setTimeout(renderHaView, HA_LIVE_RENDER_MS);
+      if (!haLiveRelevant(d.entity_id, d.new_state)) return;
+      if (_haLiveRender) return;   // one render per burst, not one per event
+      _haLiveRender = setTimeout(() => { _haLiveRender = null; renderHaView(); }, HA_LIVE_RENDER_MS);
     }
   };
   ws.onclose = () => {
@@ -9067,6 +9158,7 @@ function haLiveClose() {
   _haLive = null;
   _haLiveOk = false;
   clearTimeout(_haLiveRender);
+  _haLiveRender = null;
   if (ws) try { ws.close(); } catch {}
 }
 
@@ -9106,6 +9198,7 @@ function renderHaView() {
   }
 
   if (!haConfigured()) {
+    body.classList.remove('is-compact');
     body.innerHTML = `
       <div class="ha-view-empty">
         <p>Home Assistant isn't connected on this screen yet.</p>
@@ -9115,85 +9208,246 @@ function renderHaView() {
   }
 
   const hidden = new Set(haConfig.hidden || []);
-  const pinned = (haConfig.entities || []).map(e => e.id);
-  const pinnedSet = new Set(pinned);
   const parts = [];
-
   if (haViewErr) parts.push(`<div class="ha-error ha-view-error">${esc(haViewErr)}</div>`);
-
-  if (pinned.length) {
-    parts.push(haViewSection('Pinned', pinned.map(id => haTile(id, haViewState(id), true))));
-  }
-
   const byName = (a, b) => haEntityName(a).localeCompare(haEntityName(b));
-  const visible = Object.keys(haAll)
-    .filter(id => !pinnedSet.has(id))
-    .filter(id => haViewEdit || !hidden.has(id));
+  haSyncAllOffBtn(Object.keys(haAll));   // pinned lights count: Lights off turns them off too
 
   if (haReg) {
+    // One screen, no scrolling: a status strip, then one tile per room. A tap
+    // opens a room (or a strip group) in the sheet over it (renderHaSheet()).
+    // Pinned entities live in their rooms here; the sidebar card keeps its list.
+    const visible = Object.keys(haAll).filter(id => haViewEdit || !hidden.has(id));
     const plan = haRoomPlan(visible, haReg, haAll);
-    if (plan.house.length) {
-      const kind = id => ['climate', 'lock', 'cover', 'camera'].indexOf(haEntityDomain(id));
-      plan.house.sort((a, b) => kind(a) - kind(b) || byName(a, b));
-      parts.push(haViewSection('Around the house', plan.house.map(id => haTile(id, haAll[id], false)), 'house'));
-    }
-    plan.floors.forEach(f => {
-      parts.push(`<section class="ha-view-section ha-floor">
-        ${f.name ? `<h3 class="ha-view-section-title">${esc(f.name)}</h3>` : ''}
-        <div class="ha-rooms">${f.rooms.map(r => haRoomCard(r, byName)).join('')}</div>
-      </section>`);
-    });
-    if (plan.loose.length) {
-      const kind = id => HA_ROOM_DOMAINS.indexOf(haEntityDomain(id));
-      plan.loose.sort((a, b) => kind(a) - kind(b) || byName(a, b));
-      parts.push(`<section class="ha-view-section ha-sec-loose">
-        <h3 class="ha-view-section-title">No room yet</h3>
-        <p class="ha-view-hint">Give these a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh here.</p>
-        <div class="ha-grid">${plan.loose.map(id => haTile(id, haAll[id], false)).join('')}</div>
-      </section>`);
-    }
+    const rooms = plan.floors.flatMap(f => f.rooms);
+    if (plan.loose.length) rooms.push({ id: HA_LOOSE_ROOM, name: 'No room yet', ids: plan.loose, scenes: [] });
+    _haPlan = { plan, rooms };
+    body.classList.add('is-compact');
+    parts.push(`<div class="ha-strip">${haStripHtml(plan.status, byName)}</div>`);
+    parts.push(rooms.length
+      ? `<div class="ha-roomgrid" id="haRoomGrid">${rooms.map(r => haRoomTile(r)).join('')}</div>`
+      : '<div class="ha-view-empty"><p>No rooms yet. Give your lights a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh.</p></div>');
+    body.innerHTML = parts.join('');
+    haFitRooms();
   } else {
+    _haPlan = null;
+    body.classList.remove('is-compact');
+    const pinned = (haConfig.entities || []).map(e => e.id);
+    const pinnedSet = new Set(pinned);
+    if (pinned.length) parts.push(haViewSection('Pinned', pinned.map(id => haTile(id, haViewState(id), true))));
+    const visible = Object.keys(haAll).filter(id => !pinnedSet.has(id)).filter(id => haViewEdit || !hidden.has(id));
     if (haRegErr) parts.push(`<p class="ha-view-hint">${esc(haRegErr)} Showing devices by kind instead.</p>`);
     HA_VIEW_SECTIONS.forEach(sec => {
       const ids = visible.filter(id => sec.domains.includes(haEntityDomain(id))).sort(byName);
       if (ids.length) parts.push(haViewSection(sec.title, ids.map(id => haTile(id, haAll[id], false)), sec.key));
     });
+    if (!parts.length || (parts.length === 1 && haViewErr)) {
+      parts.push('<div class="ha-view-empty"><p>Nothing to show yet. Waiting for Home Assistant…</p></div>');
+    }
+    body.innerHTML = parts.join('');
   }
-  haSyncAllOffBtn(Object.keys(haAll));   // pinned lights count: Lights off turns them off too
-
-  if (!parts.length || (parts.length === 1 && haViewErr)) {
-    parts.push('<div class="ha-view-empty"><p>Nothing to show yet. Waiting for Home Assistant…</p></div>');
-  }
-  body.innerHTML = parts.join('');
+  renderHaSheet();
   haRefreshCameraImages();
 }
 
-/** One room: its name, temperature, how many lights are on with an all on/off button, then its devices. */
-function haRoomCard(room, byName) {
-  const kind = id => HA_ROOM_DOMAINS.indexOf(haEntityDomain(id));
-  const ids = room.ids.slice().sort((a, b) => kind(a) - kind(b) || byName(a, b));
-  const lights = haRoomLights(room.id);   // pinned ones too: All off means every light in the room
+/** Does a state change touch anything the view shows? Most of a house's changes are sensors it doesn't. */
+function haLiveRelevant(id, st) {
+  const d = haEntityDomain(id);
+  if (HA_ROOM_DOMAINS.includes(d) || d === 'scene' || d === 'camera') return true;
+  if ((haConfig.entities || []).some(e => e.id === id)) return true;
+  if (haStatusKind(id, st, haReg)) return true;
+  const dc = st && st.attributes && st.attributes.device_class;
+  return d === 'sensor' && ['temperature', 'humidity'].includes(dc) && !!(haReg && haReg.areaOf[id]);
+}
+
+// ── Status strip ──
+
+/** A strip chip. `tone` is ok / warn / alert / on / '' and colors its dot. */
+function haChip({ icon: ic, name, value, tone = '', act = '', eid = '', list = '' }) {
+  const attrs = [act && `data-act="${act}"`, eid && `data-eid="${esc(eid)}"`, list && `data-list="${esc(list)}"`].filter(Boolean).join(' ');
+  const tag = act ? 'button' : 'div';
+  return `<${tag} class="ha-schip${tone ? ' tone-' + tone : ''}" ${attrs}>
+    <span class="ha-schip-icon">${ic}</span>
+    <span class="ha-schip-text"><span class="ha-schip-name">${esc(name)}</span>${value ? `<span class="ha-schip-value">${esc(value)}</span>` : ''}</span>
+  </${tag}>`;
+}
+
+function haStripHtml(s, byName) {
+  const out = [];
+  const name = id => haEntityName(id);
+  const sorted = ids => ids.slice().sort(byName);
+  _haLists = {};
+
+  sorted(s.climate).forEach(id => {
+    const st = haAll[id] || {};
+    const a = st.attributes || {};
+    const pts = haClimateSetpoints(st);
+    const set = pts.length ? ' → ' + pts.map(p => p.value + '°').join('–') : '';
+    const cur = a.current_temperature != null ? `${a.current_temperature}°` : '';
+    const doing = a.hvac_action || st.state;
+    const tone = doing === 'heating' ? 'heat' : doing === 'cooling' ? 'cool' : '';
+    out.push(haChip({ icon: '🌡️', name: name(id), value: haIsLive(st) ? (cur + set) || haHvacLabel(st.state) : 'Offline', tone: haIsLive(st) ? tone : 'warn', act: 'sheet', eid: id }));
+  });
+  sorted(s.camera).forEach(id => out.push(haChip({ icon: '📹', name: name(id), value: haCamIsLiveOnly(id) ? 'Live' : '', act: 'cam', eid: id })));
+  sorted(s.door).forEach(id => {
+    const st = haAll[id] || {};
+    const d = haEntityDomain(id);
+    const open = ['on', 'open', 'opening', 'unlocked', 'unlocking'].includes(st.state);
+    const value = !haIsLive(st) ? 'Offline' : d === 'binary_sensor' ? (open ? 'Open' : 'Closed') : haFormatState(id, st);
+    out.push(haChip({ icon: d === 'lock' ? (open ? '🔓' : '🔒') : d === 'cover' ? '🚗' : '🚪', name: name(id), value,
+      tone: !haIsLive(st) ? 'warn' : open ? 'warn' : 'ok', act: d === 'binary_sensor' ? '' : 'sheet', eid: id }));
+  });
+  if (s.window.length) {
+    const open = s.window.filter(id => haAll[id] && haAll[id].state === 'on');
+    _haLists.window = { title: 'Windows', ids: sorted(s.window) };
+    out.push(haChip({ icon: '🪟', name: 'Windows', value: open.length ? `${open.length} open` : 'All closed', tone: open.length ? 'warn' : 'ok', act: 'list', list: 'window' }));
+  }
+  if (s.safety.length) {
+    _haLists.safety = { title: 'Smoke and CO', ids: sorted(s.safety) };
+    const alarms = s.safety.filter(id => haAll[id] && haAll[id].state === 'on');
+    const offline = s.safety.filter(id => !haIsLive(haAll[id]));
+    if (alarms.length) alarms.forEach(id => out.push(haChip({ icon: '🚨', name: name(id), value: 'Alarm', tone: 'alert', act: 'list', list: 'safety' })));
+    else out.push(haChip({ icon: '🛡️', name: 'Smoke and CO', value: offline.length ? `${offline.length} offline` : 'All clear', tone: offline.length ? 'warn' : 'ok', act: 'list', list: 'safety' }));
+  }
+  haApplianceChips(s.appliance, haReg, haAll).forEach((c, i) => {
+    _haLists['app' + i] = { title: c.name, ids: c.ids };
+    const busy = c.left || /run|wash|dry|rins|spin|cook|heat/i.test(c.word);
+    out.push(haChip({ icon: '🧺', name: c.name, value: [c.word, c.left].filter(Boolean).join(' · '), tone: busy ? 'on' : '', act: 'list', list: 'app' + i }));
+  });
+  sorted(s.vacuum).forEach(id => {
+    const st = haAll[id] || {};
+    const batt = st.attributes && st.attributes.battery_level;
+    const word = haIsLive(st) ? String(st.state).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : 'Offline';
+    out.push(haChip({ icon: '🤖', name: name(id), value: word + (batt != null ? ` · ${batt}%` : ''),
+      tone: st.state === 'error' || !haIsLive(st) ? 'warn' : st.state === 'cleaning' ? 'on' : '', act: 'sheet', eid: id }));
+  });
+  return out.join('');
+}
+
+// ── Room tiles ──
+
+/** One room on the main screen: name, temperature, lights on, its modes (HA scenes) and an all on/off. */
+function haRoomTile(room) {
+  const lights = room.id === HA_LOOSE_ROOM ? room.ids.filter(id => haEntityDomain(id) === 'light' && haIsLive(haAll[id]))
+    : haRoomLights(room.id);
   const on = lights.filter(id => haAll[id].state === 'on').length;
+  const others = room.ids.filter(id => haEntityDomain(id) !== 'light');
+  const othersOn = others.filter(id => ['on', 'playing', 'open'].includes(haAll[id] && haAll[id].state)).length;
+  const sum = lights.length
+    ? (on ? `${on} of ${lights.length} light${lights.length === 1 ? '' : 's'} on` : lights.length === 1 ? 'Light off' : 'Lights off')
+    : `${room.ids.length} device${room.ids.length === 1 ? '' : 's'}`;
+  const extra = othersOn ? ` · ${othersOn} more on` : '';
   const meta = [room.temp, room.humid].filter(Boolean).join(' · ');
-  const sum = !lights.length ? ''
-    : on ? `${on} of ${lights.length} light${lights.length === 1 ? '' : 's'} on`
-    : lights.length === 1 ? 'Light off' : 'Lights off';
-  const btn = lights.length > 1 || (lights.length && ids.length > 1)
-    ? `<button class="ha-room-all" data-act="roomall" data-svc="${on ? 'turn_off' : 'turn_on'}">${on ? 'All off' : 'All on'}</button>` : '';
-  _haRoomCtx = room.name;
+  const scenes = haSortScenes(room.scenes);
+  const recent = haRecentScene(scenes);
+  const chips = scenes.slice(0, HA_TILE_SCENES).map(id =>
+    `<button class="ha-scene${id === recent ? ' active' : ''}" data-act="scene" data-eid="${esc(id)}">${esc(haShortName(haEntityName(id), room.name))}</button>`).join('')
+    + (scenes.length > HA_TILE_SCENES ? `<span class="ha-scene-more">+${scenes.length - HA_TILE_SCENES}</span>` : '');
+  const power = lights.length
+    ? `<button class="ha-rtile-power${on ? ' on' : ''}" data-act="roomall" data-svc="${on ? 'turn_off' : 'turn_on'}" aria-label="${on ? 'Turn off' : 'Turn on'} the lights in ${esc(room.name)}">${icon('lightbulb')}</button>` : '';
+  return `<div class="ha-rtile${on ? ' has-on' : ''}${room.id === HA_LOOSE_ROOM ? ' is-loose' : ''}" data-area="${esc(room.id)}" data-act="room" role="button" tabindex="0">
+    <div class="ha-rtile-top">
+      <span class="ha-rtile-name">${esc(room.name)}</span>
+      ${meta ? `<span class="ha-rtile-meta">${esc(meta)}</span>` : ''}
+    </div>
+    <div class="ha-rtile-sum">${esc(sum + extra)}</div>
+    <div class="ha-rtile-foot">
+      <div class="ha-rtile-scenes">${chips}</div>
+      ${power}
+    </div>
+  </div>`;
+}
+
+/** Scenes in name order. */
+function haSortScenes(ids) {
+  return (ids || []).slice().sort((a, b) => haEntityName(a).localeCompare(haEntityName(b)));
+}
+
+/** The scene set last in a room, if within HA_SCENE_RECENT_MS: HA keeps a scene's last use as its state. */
+function haRecentScene(ids) {
+  let best = '', bestT = 0;
+  ids.forEach(id => {
+    const t = Date.parse(haAll[id] && haAll[id].state);
+    if (Number.isFinite(t) && t > bestT) { best = id; bestT = t; }
+  });
+  return bestT && Date.now() - bestT < HA_SCENE_RECENT_MS ? best : '';
+}
+
+/** Size the room grid so every room fits; if the tiles would be too small to read, let it scroll. */
+function haFitRooms() {
+  const grid = document.getElementById('haRoomGrid');
+  if (!grid) return;
+  const n = grid.children.length;
+  const r = grid.getBoundingClientRect();
+  const fit = haFitGrid(n, r.width, r.height);
+  const tight = fit.tileH < HA_TILE_MIN_H || fit.tileW < HA_TILE_MIN_W;
+  grid.classList.toggle('is-tight', tight);
+  grid.style.setProperty('--ha-cols', String(tight ? Math.max(1, Math.floor(r.width / 260)) : fit.cols));
+  grid.style.setProperty('--ha-rows', String(fit.rows));
+}
+
+// ── Sheet (a room, a strip group, or one device) ──
+
+function openHaSheet(sheet) {
+  _haSheet = sheet;
+  renderHaSheet();
+  markActivity();
+}
+
+function closeHaSheet() {
+  _haSheet = null;
+  const el = document.getElementById('haSheet');
+  if (el) el.style.display = 'none';
+}
+
+function renderHaSheet() {
+  const el = document.getElementById('haSheet');
+  if (!el) return;
+  const sh = _haSheet;
+  if (!sh || !haViewOpen) { el.style.display = 'none'; return; }
+  const title = document.getElementById('haSheetTitle');
+  const meta = document.getElementById('haSheetMeta');
+  const tools = document.getElementById('haSheetTools');
+  const bodyEl = document.getElementById('haSheetBody');
+  const byName = (a, b) => haEntityName(a).localeCompare(haEntityName(b));
+  let ids = [], heading = '', sub = '', toolsHtml = '', scenesHtml = '';
+
+  if (sh.kind === 'room') {
+    const room = _haPlan && _haPlan.rooms.find(r => r.id === sh.id);
+    if (!room) { closeHaSheet(); return; }
+    heading = room.name;
+    sub = [room.temp, room.humid].filter(Boolean).join(' · ');
+    const kind = id => HA_ROOM_DOMAINS.indexOf(haEntityDomain(id));
+    ids = room.ids.slice().sort((a, b) => kind(a) - kind(b) || byName(a, b));
+    const lights = room.id === HA_LOOSE_ROOM ? [] : haRoomLights(room.id);
+    const on = lights.filter(id => haAll[id].state === 'on').length;
+    if (lights.length > 1) toolsHtml = `<button class="ha-room-all" data-act="roomall" data-svc="${on ? 'turn_off' : 'turn_on'}">${on ? 'All off' : 'All on'}</button>`;
+    const scenes = haSortScenes(room.scenes);
+    const recent = haRecentScene(scenes);
+    if (scenes.length) scenesHtml = `<div class="ha-sheet-scenes">${scenes.map(id =>
+      `<button class="ha-scene${id === recent ? ' active' : ''}" data-act="scene" data-eid="${esc(id)}">${esc(haShortName(haEntityName(id), room.name))}</button>`).join('')}</div>`;
+    if (room.id === HA_LOOSE_ROOM) scenesHtml = '<p class="ha-view-hint">Give these a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh.</p>';
+    el.dataset.area = room.id;
+    _haRoomCtx = room.id === HA_LOOSE_ROOM ? '' : room.name;
+  } else if (sh.kind === 'list') {
+    const list = _haLists[sh.list];
+    if (!list) { closeHaSheet(); return; }
+    heading = list.title;
+    ids = list.ids;
+    el.dataset.area = '';
+  } else {
+    if (!haAll[sh.id]) { closeHaSheet(); return; }
+    heading = haEntityName(sh.id);
+    ids = [sh.id];
+    el.dataset.area = '';
+  }
+  title.textContent = heading;
+  meta.textContent = sub;
+  tools.innerHTML = toolsHtml;
   const tiles = ids.map(id => haTile(id, haAll[id], false)).join('');
   _haRoomCtx = '';
-  return `<section class="ha-room${on ? ' has-on' : ''}" data-area="${esc(room.id)}">
-    <header class="ha-room-head">
-      <div class="ha-room-title">
-        <h4 class="ha-room-name">${esc(room.name)}</h4>
-        ${sum ? `<span class="ha-room-sum">${esc(sum)}</span>` : ''}
-      </div>
-      ${meta ? `<span class="ha-room-meta">${esc(meta)}</span>` : ''}
-      ${btn}
-    </header>
-    <div class="ha-room-grid">${tiles}</div>
-  </section>`;
+  bodyEl.innerHTML = scenesHtml + `<div class="ha-grid ha-sheet-grid">${tiles}</div>`;
+  el.style.display = '';
 }
 
 function haIsLive(st) { return !!st && !st.error && st.state !== 'unavailable' && st.state !== 'unknown'; }
@@ -9249,6 +9503,7 @@ function haTile(id, st, isPinned) {
   else if (domain === 'lock')    inner = haTileLock(id, st);
   else if (domain === 'media_player') inner = haTileMedia(id, st);
   else if (domain === 'cover')   inner = haTileCover(id, st);
+  else if (domain === 'vacuum')  inner = haTileVacuum(id, st);
   else if (HA_TOGGLE_DOMAINS.includes(domain)) inner = haTilePower(id, st);
   else inner = haTileBasic(id, st);
 
@@ -9357,32 +9612,39 @@ function haTileCamera(id, st) {
     ${haTileHead(id, st.state === 'recording' ? 'Recording' : st.state === 'streaming' ? 'Live' : null)}`;
 }
 
-/** Load fresh snapshots off-screen and swap them in only once loaded, so tiles never flash blank. */
-function haRefreshCameraImages() {
-  document.querySelectorAll('#haViewBody .ha-tile-camera').forEach(tile => {
-    const id = tile.dataset.eid;
+/**
+ * Load fresh snapshots off-screen and swap them in only once loaded, so tiles
+ * never flash blank. Every camera that has stills is loaded (the strip shows
+ * cameras as chips, and the zoom needs a picture), but at most once per
+ * HA_VIEW_POLL_MS: renders come much more often than that while the view is live.
+ */
+function haRefreshCameraImages(force = false) {
+  if (!force && Date.now() - _haCamAt < HA_VIEW_POLL_MS) return;
+  _haCamAt = Date.now();
+  Object.keys(haAll).filter(id => haEntityDomain(id) === 'camera').forEach(id => {
     if (haCamIsLiveOnly(id)) return;   // its "still" is Home Assistant's placeholder picture
     const url = haCameraUrl(haAll[id]);
     if (!url) return;
     const pre = new Image();
     pre.onload = () => {
       _haCamSrc[id] = url;
-      // The tile may have been redrawn while this loaded: as a live-view tile once the
-      // camera's stream types arrived, or not at all. Either way it has no <img> to fill.
-      const t = document.querySelector(`#haViewBody .ha-tile-camera[data-eid="${CSS.escape(id)}"]`);
-      const cam = t && t.querySelector('.ha-cam');
-      const img = t && t.querySelector('.ha-cam-img');
-      if (!cam || !img) return;
-      cam.classList.remove('no-pic');
-      img.src = url;
+      // The tile may have been redrawn while this loaded (as a live-view tile once the
+      // camera's stream types arrived), or not drawn at all: fill only an <img> that's there.
+      document.querySelectorAll(`#haView .ha-tile-camera[data-eid="${CSS.escape(id)}"]`).forEach(t => {
+        const cam = t.querySelector('.ha-cam');
+        const img = t.querySelector('.ha-cam-img');
+        if (!cam || !img) return;
+        cam.classList.remove('no-pic');
+        img.src = url;
+      });
       const zoom = document.getElementById('haCamZoom');
       if (zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id && !haCamIsLiveOnly(id)) document.getElementById('haCamZoomImg').src = url;
     };
     pre.onerror = () => {
       if (_haCamSrc[id]) return;
-      const t = document.querySelector(`#haViewBody .ha-tile-camera[data-eid="${CSS.escape(id)}"] .ha-cam-none`);
       // Battery Nest cameras and doorbells only stream live; Home Assistant may have no still for them.
-      if (t) t.textContent = 'No snapshot from this camera';
+      document.querySelectorAll(`#haView .ha-tile-camera[data-eid="${CSS.escape(id)}"] .ha-cam-none`)
+        .forEach(t => { t.textContent = 'No snapshot from this camera'; });
     };
     pre.src = url;
   });
@@ -9399,6 +9661,17 @@ function haTileMedia(id, st) {
   if (off && haSupports(st, HA_MP_TURN_ON))  btns.push('<button class="ha-tile-btn" data-act="mpower" data-svc="turn_on">Turn on</button>');
   if (!off && haSupports(st, HA_MP_TURN_OFF)) btns.push('<button class="ha-tile-btn" data-act="mpower" data-svc="turn_off">Turn off</button>');
   return haTileHead(id, sub) + (btns.length ? `<div class="ha-tile-btns">${btns.join('')}</div>` : '');
+}
+
+function haTileVacuum(id, st) {
+  const a = st.attributes || {};
+  const word = String(st.state).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+  const sub = word + (a.battery_level != null ? ` · battery ${a.battery_level}%` : '');
+  const btns = [];
+  if (st.state === 'cleaning') btns.push('<button class="ha-tile-btn" data-act="vac" data-svc="pause">Pause</button>');
+  else btns.push('<button class="ha-tile-btn" data-act="vac" data-svc="start">Start</button>');
+  if (st.state !== 'docked') btns.push('<button class="ha-tile-btn" data-act="vac" data-svc="return_to_base">Back to dock</button>');
+  return haTileHead(id, sub) + `<div class="ha-tile-btns">${btns.join('')}</div>`;
 }
 
 function haTileCover(id, st) {
@@ -9511,6 +9784,9 @@ function haViewAction(act, id, el) {
     case 'cam':
       openHaCamZoom(id);
       break;
+    case 'vac':
+      if (['start', 'pause', 'return_to_base'].includes(el.dataset.svc)) haViewCall(id, 'vacuum', el.dataset.svc);
+      break;
     case 'hide':
       toggleHaHidden(id);
       break;
@@ -9550,7 +9826,10 @@ function haRoomLights(areaId) {
 
 function haRoomAll(areaId, service) {
   if (!['turn_on', 'turn_off'].includes(service)) return;
-  haLightsCall(haRoomLights(areaId), service);
+  const ids = areaId === HA_LOOSE_ROOM
+    ? ((_haPlan && _haPlan.plan.loose) || []).filter(id => haEntityDomain(id) === 'light' && haIsLive(haAll[id]))
+    : haRoomLights(areaId);
+  haLightsCall(ids, service);
 }
 
 /** The header's Lights off: two taps, since one would darken every room someone might be in. */
@@ -9705,17 +9984,41 @@ function setupHaView() {
   const edge = document.getElementById('haEdge');
   if (!view || !body || !edge) return;
 
-  body.addEventListener('click', e => {
+  const onClick = e => {
     const el = e.target.closest('[data-act]');
     if (!el || el.tagName === 'INPUT') return;
-    if (el.dataset.act === 'roomall') {
+    const act = el.dataset.act;
+    if (act === 'roomall') {
       const room = el.closest('[data-area]');
       if (room) haRoomAll(room.dataset.area, el.dataset.svc);
       return;
     }
+    if (act === 'room') { openHaSheet({ kind: 'room', id: el.dataset.area }); return; }
+    if (act === 'list') { openHaSheet({ kind: 'list', list: el.dataset.list }); return; }
+    if (act === 'sheet') { openHaSheet({ kind: 'entity', id: el.dataset.eid }); return; }
+    if (act === 'scene') { haViewCall(el.dataset.eid, 'scene', 'turn_on'); return; }
     const tile = el.closest('[data-eid]');
-    if (tile) haViewAction(el.dataset.act, tile.dataset.eid, el);
+    if (tile) haViewAction(act, tile.dataset.eid, el);
+  };
+  body.addEventListener('click', onClick);
+  const sheet = document.getElementById('haSheet');
+  if (sheet) {
+    sheet.addEventListener('click', e => {
+      if (e.target === sheet) { closeHaSheet(); return; }   // the dimmed area around the panel
+      onClick(e);
+    });
+    sheet.addEventListener('pointerdown', e => { if (e.target.matches('.ha-range')) _haSliding = true; });
+    sheet.addEventListener('change', e => {
+      if (!e.target.matches('.ha-range')) return;
+      _haSliding = false;
+      const tile = e.target.closest('[data-eid]');
+      if (tile) haViewCall(tile.dataset.eid, 'light', 'turn_on', { brightness_pct: Number(e.target.value) });
+    });
+  }
+  body.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.ha-rtile')) { e.preventDefault(); openHaSheet({ kind: 'room', id: e.target.dataset.area }); }
   });
+  window.addEventListener('resize', () => { if (haViewOpen && _haPlan) haFitRooms(); });
   body.addEventListener('pointerdown', e => { if (e.target.matches('.ha-range')) _haSliding = true; });
   window.addEventListener('pointerup', () => { if (_haSliding) { _haSliding = false; } });
   body.addEventListener('change', e => {
@@ -9763,7 +10066,7 @@ function setupHaView() {
   let sx = 0, sy = 0, st = 0, axis = null, tracking = false;
   view.addEventListener('touchstart', e => {
     tracking = false; axis = null;
-    if (e.touches.length !== 1 || e.target.closest('.ha-range, .ha-cam-zoom')) return;
+    if (e.touches.length !== 1 || e.target.closest('.ha-range, .ha-cam-zoom, .ha-sheet')) return;
     sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = e.timeStamp;
     tracking = true;
   }, { passive: true });
@@ -9799,7 +10102,7 @@ function setupHaView() {
     const modalOpen = [...document.querySelectorAll('.modal-overlay')].some(m => getComputedStyle(m).display !== 'none');
     if (modalOpen) return;
     const zoom = document.getElementById('haCamZoom');
-    if (zoom && zoom.style.display !== 'none') closeHaCamZoom(); else closeHaView();
+    if (zoom && zoom.style.display !== 'none') closeHaCamZoom(); else if (_haSheet) closeHaSheet(); else closeHaView();
   });
 
   syncHaViewChrome();

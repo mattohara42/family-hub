@@ -4855,6 +4855,193 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
   color: var(--status-ink);
 }
 
+/* One screen (the layout with rooms): a status strip, then a grid of room
+   tiles sized by haFitRooms() so every room fits without scrolling. A tap
+   opens a room or a strip group in the sheet (.ha-sheet) over it. */
+.ha-view-body.is-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+.ha-strip {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 132px;          /* two rows of chips at most; the rest scroll inside the strip */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ha-schip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 14px 6px 10px;
+  background: var(--card-bg);
+  border: var(--card-border-width, 1px) solid var(--card-border);
+  border-radius: var(--chip-radius);
+  box-shadow: var(--card-shadow);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  touch-action: manipulation;
+}
+button.ha-schip { cursor: pointer; }
+html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
+.ha-schip-icon { font-size: 1.25rem; line-height: 1; }
+.ha-schip-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.ha-schip-name { font-size: var(--text-sm); font-weight: var(--weight-semi); white-space: nowrap; }
+.ha-schip-value { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ha-schip::after {           /* status dot */
+  content: '';
+  position: absolute; top: 7px; right: 7px;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: transparent;
+}
+.ha-schip.tone-ok::after    { background: var(--status-ok); }
+.ha-schip.tone-warn::after  { background: var(--status-watch); }
+.ha-schip.tone-alert        { border-color: var(--status-over); background: color-mix(in srgb, var(--status-over) 16%, var(--card-bg)); }
+.ha-schip.tone-alert::after { background: var(--status-over); }
+.ha-schip.tone-on::after    { background: var(--accent); }
+.ha-schip.tone-heat .ha-schip-value { color: var(--accent2); }
+.ha-schip.tone-cool .ha-schip-value { color: var(--accent); }
+
+.ha-roomgrid {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--ha-cols, 3), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--ha-rows, 2), minmax(0, 1fr));
+  gap: 12px;
+}
+.ha-roomgrid.is-tight {      /* too many rooms to read on one screen: fall back to scrolling */
+  grid-template-rows: none;
+  grid-auto-rows: minmax(120px, auto);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ha-rtile {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  min-height: 0;
+  padding: 14px 16px;
+  background: var(--card-bg);
+  border: var(--card-border-width, 1px) solid var(--card-border);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: var(--card-shadow);
+  cursor: pointer;
+  overflow: hidden;
+  touch-action: manipulation;
+  transition: border-color .2s ease, background .2s ease;
+}
+.ha-rtile.has-on {
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--card-border));
+  background: color-mix(in srgb, var(--accent) 12%, var(--card-bg));
+}
+.ha-rtile.is-loose { border-style: dashed; }
+html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
+.ha-rtile-top { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ha-rtile-name {
+  flex: 1 1 auto;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semi);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ha-rtile-meta { flex: 0 0 auto; color: var(--muted); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.ha-rtile-sum { color: var(--muted); font-size: var(--text-sm); }
+.ha-rtile.has-on .ha-rtile-sum { color: var(--text); }
+.ha-rtile-foot {
+  margin-top: auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+.ha-rtile-scenes { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-height: 84px; overflow: hidden; }
+.ha-scene {
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+  border-radius: var(--chip-radius);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 7px 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+.ha-scene.active {
+  background: var(--control-active-bg);
+  border-color: var(--control-active-border);
+  color: var(--control-active-ink);
+}
+html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent); }
+.ha-scene-more { align-self: center; color: var(--muted); font-size: var(--text-sm); }
+.ha-rtile-power {
+  flex: 0 0 auto;
+  width: 52px; height: 52px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  background: var(--control-bg);
+  border: 1px solid var(--control-border);
+  color: var(--muted);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ha-rtile-power .ic { width: 24px; height: 24px; }
+.ha-rtile-power.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+/* The sheet: one room, a strip group or one device, over the room grid */
+.ha-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 1;                 /* under the camera zoom (2) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--modal-scrim);
+}
+.ha-sheet-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(1100px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  background: var(--modal-bg);
+  border: 1px solid var(--modal-border);
+  border-radius: calc(var(--radius) + 4px);
+  box-shadow: var(--modal-shadow);
+}
+.ha-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.ha-sheet-titles { flex: 1 1 auto; display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.ha-sheet-title { margin: 0; font-size: var(--text-xl); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ha-sheet-meta { color: var(--muted); font-size: var(--text-md); font-variant-numeric: tabular-nums; }
+.ha-sheet-tools { display: flex; gap: 8px; }
+.ha-sheet-body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 18px 20px;
+}
+.ha-sheet-scenes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.ha-sheet-scenes .ha-scene { font-size: var(--text-md); padding: 10px 16px; }
+
 /* Thermostats and cameras need the room */
 .ha-tile-climate, .ha-tile-camera { grid-column: span 2; }
 @media (max-width: 520px) {
@@ -5009,7 +5196,7 @@ html:not(.touch-input) .ha-step:hover { border-color: var(--accent); }
   cursor: zoom-out;
 }
 .ha-cam-zoom img, .ha-cam-zoom video { max-width: 100%; max-height: calc(100% - 48px); border-radius: var(--radius); }
-.ha-cam-zoom video { width: min(100%, 1280px); aspect-ratio: 16 / 9; background: #000; }
+.ha-cam-zoom video { width: min(100%, 1280px); aspect-ratio: 16 / 9; background: var(--surface-lo); }
 .ha-cam-zoom-note { color: var(--muted); font-size: var(--text-sm); }
 /* Nest's WebRTC-only cameras have no still: the tile offers a live view instead */
 .ha-cam.is-live-only {

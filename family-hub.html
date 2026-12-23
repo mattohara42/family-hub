@@ -2012,6 +2012,17 @@
     </div>
   </div>
   <div id="haViewBody" class="ha-view-body"></div>
+  <!-- A room, a strip group or one device, opened from the one-screen layout (renderHaSheet) -->
+  <div id="haSheet" class="ha-sheet" style="display:none">
+    <div class="ha-sheet-panel" role="dialog" aria-labelledby="haSheetTitle">
+      <div class="ha-sheet-head">
+        <div class="ha-sheet-titles"><h3 id="haSheetTitle" class="ha-sheet-title"></h3><span id="haSheetMeta" class="ha-sheet-meta"></span></div>
+        <div id="haSheetTools" class="ha-sheet-tools"></div>
+        <button type="button" class="ha-view-tool" onclick="closeHaSheet()">Done</button>
+      </div>
+      <div id="haSheetBody" class="ha-sheet-body"></div>
+    </div>
+  </div>
   <div id="haCamZoom" class="ha-cam-zoom" onclick="closeHaCamZoom()" style="display:none">
     <img id="haCamZoomImg" alt="" />
     <video id="haCamZoomVideo" autoplay muted playsinline style="display:none"></video>
