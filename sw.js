@@ -16,6 +16,8 @@ const CACHE_NAME    = `family-hub-${CACHE_VERSION}`;
 const APP_SHELL = [
   '/family-hub.html',
   '/hub-theme.css',
+  '/home-view.css',
+  '/home-view.js',
   '/family-hub.css',
   '/family-hub.js',
   '/config.js',

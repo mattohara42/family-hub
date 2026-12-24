@@ -14,6 +14,7 @@ A four-file family dashboard: three files plus `hub-theme.css` for its theme tok
 | `hub-theme.css`   | Theme tokens only: fonts, Colors palettes, each Theme's material tokens, data colors. Loads first; other apps may copy it unchanged |
 | `family-hub.css`  | Every rule that reads them: layout, components, theme structure |
 | `family-hub.js`   | All JS logic + config block at top |
+| `home-view.js` / `home-view.css` | The Home Assistant Home view's shared look: room colors and icons, tile/hero/chip markup and styles. Home Remote (`mattohara42/home-remote`, the phone app) copies both with its `tools/sync-hub-theme.js`, so edit them only here; each app keeps its own page layout |
 
 These files must sit in the same directory, alongside `config.js` (Firebase config + Google client ID as `window.FH_CONFIG`, loaded before `family-hub.js`). On Netlify, `netlify-build.js` rewrites `config.js` from the `GOOGLE_CLIENT_ID`/`FIREBASE_CONFIG` env vars when both are set, so a fork runs its own projects without editing tracked files; don't move those values back into `family-hub.js`. Serve via Netlify (prod) or `python3 -m http.server 8080` → `http://localhost:8080/family-hub.html`.
 
@@ -151,7 +152,7 @@ When checking that a change worked in the browser, **default to `javascript_tool
 
 ## Project Files
 
-**App:** `family-hub.{html,css,js}` · `hub-theme.css` (theme tokens) · `fonts/` · `config.js` · `manifest.json` · `sw.js` (service worker) · `pond/` (vendored Pond Chimes subtree — screensaver mode)
+**App:** `family-hub.{html,css,js}` · `hub-theme.css` (theme tokens) · `home-view.{js,css}` (Home view look, shared with Home Remote) · `fonts/` · `config.js` · `manifest.json` · `sw.js` (service worker) · `pond/` (vendored Pond Chimes subtree — screensaver mode)
 
 **Documentation:** `FEATURES.md` (detailed feature/reference map) · `family-hub-setup.md` (end-user setup) · `RETROSPECTIVE.md` (lessons learned) · `EASTER_EGGS.md` (phrase cheat sheet — what's currently live) · `CLAUDE.md` (this file)
 

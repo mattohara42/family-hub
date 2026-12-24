@@ -41,6 +41,16 @@
     Cache-Control = "no-cache"
 
 [[headers]]
+  for = "/home-view.css"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
+  for = "/home-view.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
   for = "/family-hub.css"
   [headers.values]
     Cache-Control = "no-cache"
