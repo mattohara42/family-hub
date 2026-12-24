@@ -694,19 +694,19 @@ function applyWidgetVisibility() {
   };
   Object.entries(MAP).forEach(([key, id]) => {
     const el = document.getElementById(id);
-    if (el) el.style.display = widgetVisibility[key] ? '' : 'none';
+    if (el) el.style.display = (key === 'homeassistant' ? haWidgetOn() : widgetVisibility[key]) ? '' : 'none';
   });
 
   // Home Assistant's and Assistant's tabs in the mobile Lists sheet are
   // optional — hide each unless its widget is on, so nobody who doesn't run
   // Home Assistant or use the AI assistant pays for the crowding.
   const homeTab = document.getElementById('mobileListsHomeTab');
-  if (homeTab) homeTab.style.display = widgetVisibility.homeassistant ? '' : 'none';
+  if (homeTab) homeTab.style.display = haWidgetOn() ? '' : 'none';
   const assistantTab = document.getElementById('mobileListsAssistantTab');
   if (assistantTab) assistantTab.style.display = widgetVisibility.assistant ? '' : 'none';
   // If the open sheet section got disabled (here or via a synced pref
   // change), bounce to Shopping instead of a blank section.
-  if (mobileListsSection === 'home' && !widgetVisibility.homeassistant) setMobileListsSection('shop');
+  if (mobileListsSection === 'home' && !haWidgetOn()) setMobileListsSection('shop');
   if (mobileListsSection === 'assistant' && !widgetVisibility.assistant) setMobileListsSection('shop');
   // Full-screen Home view: header button + right-edge handle follow the widget too
   syncHaViewChrome();
@@ -8382,6 +8382,15 @@ function haNormalizeBaseUrl(raw) {
 
 function haConfigured() { return !!(haConfig.baseUrl && haToken); }
 
+/**
+ * Whether Home Assistant shows on this screen. The widget switch is in Widget
+ * Layout, which a phone doesn't show, so on a phone a saved token turns it on.
+ */
+function haWidgetOn() {
+  if (widgetVisibility.homeassistant) return true;
+  try { return !!isMobile && haConfigured(); } catch { return false; }   // before the HA globals exist
+}
+
 function haErr(kind, message) { const e = new Error(message); e.haKind = kind; return e; }
 
 /**
@@ -8548,7 +8557,7 @@ async function haRecheckEntity(entityId, prevState) {
 function startHaPolling() {
   clearInterval(_haPollTimer);
   _haPollTimer = null;
-  if (!widgetVisibility.homeassistant || !haConfigured()) { renderHaCard(); return; }
+  if (!haWidgetOn() || !haConfigured()) { renderHaCard(); return; }
   refreshHaStates();
   _haPollTimer = setInterval(() => { if (!document.hidden) refreshHaStates(); }, HA_POLL_MS);
 }
@@ -8968,7 +8977,7 @@ function haFitGrid(n, W, H) {
 // ── Open / close ──
 
 function openHaView() {
-  if (!widgetVisibility.homeassistant) return;
+  if (!haWidgetOn()) return;
   const view = document.getElementById('haView');
   if (!view) return;
   haViewOpen = true;
@@ -9020,7 +9029,7 @@ function haRefreshAll() {
 
 /** Header button and edge handle follow the widget switch; the phone has the Lists sheet instead. */
 function syncHaViewChrome() {
-  const on = !!widgetVisibility.homeassistant;
+  const on = haWidgetOn();
   const btn  = document.getElementById('haViewBtn');
   const edge = document.getElementById('haEdge');
   if (btn)  btn.style.display  = (on && !isMobile) ? '' : 'none';
@@ -10226,7 +10235,7 @@ function setupHaView() {
   // so the kiosk's mouse works as well as a finger.
   let startX = 0, startT = 0, dragging = false, moved = false;
   edge.addEventListener('pointerdown', e => {
-    if (!widgetVisibility.homeassistant) return;
+    if (!haWidgetOn()) return;
     dragging = true; moved = false;
     startX = e.clientX; startT = e.timeStamp;
     edge.setPointerCapture(e.pointerId);
@@ -16243,6 +16252,7 @@ function saveSettings() {
   closeSettings();
   if (paletteChanged) refreshCalPalette();
   if (haUrlError) showToast('⚠️ Home Assistant URL not saved: ' + haUrlError, 6000);
+  applyWidgetVisibility();   // a token saved on a phone turns its Home tab on
   startHaPolling();
   injectLocalEvents();
   renderCurrentView();
