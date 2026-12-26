@@ -11901,7 +11901,8 @@ When the user clearly asks you to add or change something, append one tag per ac
 - Remove a calendar event:    [ACTION:removeEvent:which event|YYYY-MM-DD]   (match by title words; date is optional to disambiguate)
 - Plan a meal:               [ACTION:setMeal:YYYY-MM-DD|mealType|Meal name]   (mealType is breakfast, lunch, or dinner)
 - Add a recurring bill:      [ACTION:addBudget:Name|Amount|frequency]   (frequency is monthly, weekly, biweekly, or yearly)
-
+${haConfigured() ? `- Work the house:            [ACTION:home:the command]   (lights, fans, switches, thermostats, media, scenes, or a question about the house like "is the porch light on?")
+` : ''}
 You may include multiple tags. Only emit a tag when the user clearly requests that change — never for questions. Nothing changes without a tag. Never write "✓" or "⚠️" result lines yourself: the app adds those after running your tags. Calendar events require Google sign-in; if it's unavailable the user will be told automatically.
 
 GUIDELINES:
@@ -11918,7 +11919,8 @@ GUIDELINES:
 - When asked "what's for dinner?" or "what's the meal plan?", use the meal plan data above.
 - When asked about family members or who is assigned to something, use the family members list.
 - Do not repeat raw data back verbatim — synthesise and be helpful.
-- If no data exists for a question (e.g. no calendar events), say so briefly.`;
+- If no data exists for a question (e.g. no calendar events), say so briefly.${haConfigured() ? `
+- For a home tag, copy the user's own words for the house into it, as close to how they said them as you can ("turn off the kitchen lights"). Home Assistant does the understanding and answers itself, so write no text of your own with a home tag. One tag per command, and never one for locks, doors, the garage or the alarm: those stay off voice, so say the Home view is where to work them.` : ''}`;
 }
 
 /** Format AI reply text safely for innerHTML: escape HTML, then apply light markdown. */
@@ -12270,7 +12272,7 @@ async function resolveAssistantConfirm(id, yes) {
 }
 
 /** Execute parsed assistant actions; returns an array of confirmation strings. */
-async function executeAssistantActions(actions) {
+async function executeAssistantActions(actions, said = '') {
   const confirmMsgs = [];
   for (const { type, value } of actions) {
     const parts = value.split('|').map(p => p.trim());
@@ -12287,11 +12289,58 @@ async function executeAssistantActions(actions) {
       }
       else if (type === 'setMeal')       confirmMsgs.push(await assistantSetMeal(parts[0], parts[1], parts.slice(2).join('|')));
       else if (type === 'addBudget')     confirmMsgs.push(await assistantAddBudget(parts[0], parts[1], parts[2]));
+      else if (type === 'home')          confirmMsgs.push(...await assistantHomeCommand(value, said));
     } catch (e) {
       confirmMsgs.push(`⚠️ Action failed: ${e.message}`);
     }
   }
   return confirmMsgs;
+}
+
+// ── Assistant → Home Assistant ──
+// A home tag hands the user's words to Home Assistant's voice assistant
+// (Assist, POST /api/conversation/process) with the panel's own token, so the
+// mic and the chat can work the house. ha-voice.js keeps locks, doors, the
+// garage and the alarm off it, before Assist hears anything.
+const ASSISTANT_HOME_MARK = '🏠';
+const HA_VOICE_STATES_MS  = 60000;   // reuse the Home view's states when they're this fresh
+
+/** The house's states for the voice check: the Home view's if fresh, else one GET. */
+async function haVoiceStates() {
+  if (haViewUpdatedAt && Date.now() - haViewUpdatedAt < HA_VOICE_STATES_MS && Object.keys(haAll).length) {
+    return Object.values(haAll);
+  }
+  const all = await haFetch('/api/states');
+  return Array.isArray(all) ? all : [];
+}
+
+/** Run one home command. Returns the result lines (✓ / ⚠️) for the chat. */
+async function assistantHomeCommand(command, said) {
+  if (!haConfigured()) return [`⚠️ Home Assistant isn't set up on this device (⚙️ Settings → 🏠 Home Assistant).`];
+  let states, out;
+  try {
+    states = await haVoiceStates();
+    const check = haVoiceCheck([command, said], states);
+    if (check.refuse) return [`⚠️ ${check.refuse}`];
+    out = await haFetch('/api/conversation/process', {
+      method: 'POST',
+      body: JSON.stringify({ text: command, language: 'en' }),
+    });
+  } catch (e) {
+    // A 404 here is Assist itself missing (no conversation integration), not an entity.
+    if (e.haKind === 'notfound') return [`⚠️ Home Assistant's voice assistant (Assist) isn't turned on.`];
+    return [`⚠️ ${e.message}`];
+  }
+  const reply = haVoiceReply(out);
+  const lines = [reply.kind === 'error'
+    ? `⚠️ ${reply.speech || "Home Assistant didn't understand that."}`
+    : `✓ ${ASSISTANT_HOME_MARK} ${reply.speech || 'Done.'}`];
+  const strays = haVoiceStrays(reply.targets, states);
+  if (strays.length) {
+    lines.push(`⚠️ Home Assistant acted on ${strays.join(', ')}, which voice shouldn't reach. Take it off Assist's exposed list (Settings → Voice assistants → Expose).`);
+  }
+  if (reply.targets.length && haViewOpen) refreshHaView().catch(() => {});
+  return lines;
 }
 
 /** Re-render all chat bubbles from assistantHistory. */
@@ -12979,7 +13028,7 @@ async function _sendAssistantMessage(input, text) {
       cleanText += (cleanText ? '\n' : '') + `⚠️ Nothing was actually changed. Please ask again.`;
     }
     const askedBefore = assistantPendingConfirms.length;
-    const confirms = await executeAssistantActions(actions);
+    const confirms = await executeAssistantActions(actions, text);
 
     // Append confirmation note to reply if actions were taken
     const finalText = confirms.length
@@ -12994,7 +13043,8 @@ async function _sendAssistantMessage(input, text) {
     // always says the same thing ("I've added X…"), so speaking both read
     // every action twice. Speak ✓ only when Gemini wrote nothing else; ⚠️
     // lines are always spoken since a failure must not go unheard.
-    const spokenConfirms = cleanText ? confirms.filter(c => !c.trim().startsWith('✓')) : confirms;
+    // The house's own answer (✓ 🏠) is always spoken: it's the reply to a home command.
+    const spokenConfirms = cleanText ? confirms.filter(c => !c.trim().startsWith('✓') || c.includes(ASSISTANT_HOME_MARK)) : confirms;
     speakAssistant([cleanText, ...spokenConfirms, ...assistantPendingConfirms.slice(askedBefore).map(c => c.question)]
       .filter(Boolean).join(' '));
 

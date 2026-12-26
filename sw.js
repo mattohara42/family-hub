@@ -18,6 +18,7 @@ const APP_SHELL = [
   '/hub-theme.css',
   '/home-view.css',
   '/home-view.js',
+  '/ha-voice.js',
   '/family-hub.css',
   '/family-hub.js',
   '/config.js',
