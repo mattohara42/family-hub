@@ -51,6 +51,11 @@
     Cache-Control = "no-cache"
 
 [[headers]]
+  for = "/ha-voice.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+
+[[headers]]
   for = "/family-hub.css"
   [headers.values]
     Cache-Control = "no-cache"

@@ -240,6 +240,31 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // Assist, just enough for the Assistant's home commands: "turn on/off <name>".
+  // A real Assist understands far more; this only shows the round trip.
+  if (url === '/api/conversation/process' && req.method === 'POST') {
+    let raw = '';
+    req.on('data', c => { raw += c; });
+    req.on('end', () => {
+      let text = '';
+      try { text = String(JSON.parse(raw || '{}').text || ''); } catch {}
+      console.log(`  conversation.process ${JSON.stringify(text)}`);
+      const m = text.toLowerCase().match(/turn (on|off) (?:the )?(.+?)(?: lights?)?$/);
+      const id = m && Object.keys(states).find(k => /^(light|switch|fan)\./.test(k)
+        && String(states[k].attributes.friendly_name || '').toLowerCase() === m[2].trim());
+      if (!id) {
+        return send(200, { response: { response_type: 'error', data: { code: 'no_intent_match' },
+          speech: { plain: { speech: "Sorry, I couldn't understand that" } } } });
+      }
+      applyService(id, m[1] === 'on' ? 'turn_on' : 'turn_off', { entity_id: id });
+      broadcastChange(id);
+      send(200, { response: { response_type: 'action_done',
+        data: { success: [{ type: 'entity', id, name: states[id].attributes.friendly_name }], failed: [] },
+        speech: { plain: { speech: `Turned ${m[1]} the light` } } } });
+    });
+    return;
+  }
+
   send(404, { message: 'Not found.' });
 });
 

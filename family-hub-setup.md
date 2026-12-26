@@ -527,6 +527,16 @@ Assistant has no still picture for them. Their tile says so instead of showing a
 > pasting it once per device, and it means a lost phone costs you one revocable token
 > instead of access to your house.
 
+**Voice control.** Once Home Assistant is connected, the Assistant's 🎤 (and typed chat)
+can work the house: "turn off the kitchen lights", "set downstairs to 68", "is the porch
+light on?". The words go to Home Assistant's own voice assistant (Assist), which acts on
+whatever is exposed to it, so check that list once: in Home Assistant, **Settings → Voice
+assistants → Expose**, and remove every lock, garage door, door, gate and alarm. Family Hub
+also refuses commands about locks, doors, the garage and the alarm before Home Assistant
+hears them, but Assist understands more wordings than any word list catches, so the exposed
+list is the fence that counts. Device and room names are Home Assistant's, and its aliases
+work too.
+
 ### 6g. Backups
 
 Home Assistant OS has built-in backups under **Settings → System → Backups**. Turn on
