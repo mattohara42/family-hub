@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **State** | active |
-| **Updated** | 2026-12-23 |
-| **Last change** | Home view fits one screen (status strip, room tiles, scene modes, PR 188), live view for Nest cameras (PR 187), and a Home Assistant theme in the Hub's colors (`tools/home-assistant-theme/`, PR 186), all merged. |
-| **Blocked on Matt** | Publish the newest main build on Netlify and update the wall panel. Say whether camera live video plays on the Pi. Install the Home Assistant theme (README in `tools/home-assistant-theme/`). Add scenes with rooms in Home Assistant for the room modes. Earlier: check the pond's speed and sound on the wall panel. |
-| **Next** | Tune the one-screen Home view on his real rooms and devices. |
+| **Updated** | 2026-12-26 |
+| **Last change** | The Assistant's mic and chat can now work Home Assistant through its voice assistant (Assist), with locks, doors, the garage and the alarm kept off voice (draft PR). |
+| **Blocked on Matt** | Review and merge the panel voice PR, then publish on Netlify and reload the wall panel. In Home Assistant, take locks, garage doors, doors and the alarm off Settings → Voice assistants → Expose. Earlier: say whether camera live video plays on the Pi, install the Home Assistant theme, add scenes with rooms. |
+| **Next** | Try panel voice on the real house and tune the Assistant's prompt for missed commands. |
 | **Links** | Home view preview: https://claude.ai/artifact/FQfFUoip6DNu9JdLByWZ4q |
