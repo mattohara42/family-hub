@@ -109,14 +109,16 @@ html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
 }
 .ha-schip.tone-ok::after    { background: var(--status-ok); }
 .ha-schip.tone-warn::after  { background: var(--status-watch); }
-.ha-schip.tone-alert        { border-color: var(--status-over); background: color-mix(in srgb, var(--status-over) 16%, var(--card-bg)); }
+.ha-schip.tone-warn        { border-color: color-mix(in srgb, var(--status-watch) 55%, var(--card-border)); }
+.ha-schip.tone-warn .ha-schip-value { color: var(--status-watch); font-weight: var(--weight-semi); }
+.ha-schip.tone-alert        { border-color: var(--status-over); background: color-mix(in srgb, var(--status-over) 16%, var(--surface-solid)); }
 .ha-schip.tone-alert::after { background: var(--status-over); }
 .ha-schip.tone-on::after    { background: var(--accent); }
 .ha-schip.tone-heat .ha-schip-value { color: var(--accent2); }
 .ha-schip.tone-cool .ha-schip-value { color: var(--accent); }
 
 .ha-rtile {
-  --room-glow: var(--accent2);
+  --room-glow: transparent;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -136,16 +138,21 @@ html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
   transition: background .3s ease, box-shadow .3s ease, transform .15s ease;
 }
 /* Each room has its own color (--room, from haRoomColors(), with --room-ink
-   the text color that reads on it). A lit room rises off the panel washed in
-   that color, stronger the more of its lights are on (--room-on, 0 to 1). If
-   its lights are set to a real color, that color glows in from the corner
-   (--room-glow). A dark room stays sunk and gray. */
+   the text color that reads on it). A lit room is filled with that color and
+   rises off the panel, so lit rooms read from across the room; everything on
+   it (icon, scenes, light buttons, power) switches to --room-ink. If its
+   lights are set to a real color, that color glows in from the corner
+   (--room-glow). A dark room stays sunk and gray, and a room whose lights are
+   all unreachable is hatched with a dashed edge. Mixes use --surface-solid,
+   never --card-bg: some themes make --card-bg a gradient, which color-mix()
+   can't take, and the whole background would drop out. */
 .ha-rtile.has-on {
-  background:
-    linear-gradient(150deg, color-mix(in srgb, var(--room, var(--accent)) calc(14% + var(--room-on, 1) * 22%), var(--card-bg)) 0%,
-                            color-mix(in srgb, var(--room, var(--accent)) 6%, var(--card-bg)) 75%);
-  border-color: color-mix(in srgb, var(--room, var(--accent)) 45%, var(--card-border));
-  box-shadow: var(--card-shadow), 0 12px 26px -16px color-mix(in srgb, var(--room, var(--accent)) 80%, transparent);
+  color: var(--room-ink, var(--bg));
+  background: linear-gradient(160deg,
+    color-mix(in srgb, var(--room, var(--accent)) 84%, var(--room-ink, var(--bg))) 0%,
+    var(--room, var(--accent)) 55%);
+  border-color: color-mix(in srgb, var(--room, var(--accent)) 75%, var(--text));
+  box-shadow: var(--card-shadow), 0 14px 26px -14px color-mix(in srgb, var(--room, var(--accent)) 85%, transparent);
 }
 .ha-rtile.has-on::before {
   content: '';
@@ -153,11 +160,27 @@ html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: radial-gradient(90% 80% at 100% 0%, color-mix(in srgb, var(--room-glow, transparent) 45%, transparent) 0%, transparent 65%);
+  background: radial-gradient(90% 85% at 100% 0%, color-mix(in srgb, var(--room-glow) 70%, transparent) 0%, transparent 70%);
 }
 .ha-rtile:not(.has-on) .ha-rtile-name { color: var(--muted); }
 .ha-rtile.is-wide { grid-column: span 2; }
 .ha-rtile.is-loose { border-style: dashed; }
+.ha-rtile.is-offline {
+  background:
+    repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 9%, transparent) 0 8px, transparent 8px 18px),
+    var(--well-bg);
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.ha-rtile.is-offline .ha-rtile-icon { opacity: .6; }
+.ha-rtile.is-offline .ha-rtile-sum { color: var(--status-watch); font-weight: var(--weight-semi); }
+/* A compact tile: one line, centered in its half-height cell. */
+.ha-rtile.is-compact { justify-content: center; padding-block: 10px; }
+/* A compact tile given a full-height cell (a page may do that when one is
+   left without a partner) reads like a full tile: name at the top, power
+   button at the bottom right. */
+.ha-rtile.is-compact.is-tall { justify-content: flex-start; padding-block: 14px; }
+.ha-rtile.is-compact.is-tall .ha-rtile-power { position: absolute; right: 16px; bottom: 14px; }
 html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
 .ha-rtile:active { transform: scale(.985); }
 .ha-rtile-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -166,34 +189,42 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   width: 44px; height: 44px;
   display: inline-flex; align-items: center; justify-content: center;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--muted) 40%, transparent);
+  background: transparent;
   color: var(--muted);
 }
 .ha-rtile-icon .ic { width: 24px; height: 24px; }
-.ha-rtile-icon { border: 1.5px solid color-mix(in srgb, var(--room, var(--muted)) 55%, transparent); color: var(--room, var(--muted)); background: transparent; }
 .ha-rtile.has-on .ha-rtile-icon {
-  background: var(--room, var(--accent));
-  border-color: transparent;
+  background: color-mix(in srgb, var(--room-ink, var(--bg)) 22%, transparent);
+  border-color: color-mix(in srgb, var(--room-ink, var(--bg)) 35%, transparent);
   color: var(--room-ink, var(--bg));
-  box-shadow: 0 6px 14px -6px var(--room, var(--accent));
 }
-.ha-rtile-titles { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.ha-rtile-titles { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.2; }
+.ha-rtile-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .ha-rtile-name {
-  font-size: var(--text-lg);
+  flex: 1 0 auto;
+  max-width: 100%;
+  font-size: calc(var(--text-lg) * 1.1);
   font-weight: var(--weight-semi);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.ha-rtile.has-on .ha-rtile-name { font-weight: var(--weight-bold); }
 .ha-rtile.is-wide .ha-rtile-name { font-size: var(--text-xl); }
+/* When the name and the temperature don't both fit, the temperature gives way. */
 .ha-rtile-meta {
-  flex: 0 0 auto;
-  align-self: flex-start;
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--muted);
   font-family: var(--font-display);
-  font-size: var(--text-xl);
+  font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.ha-rtile-sum { color: var(--muted); font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ha-rtile.has-on .ha-rtile-sum { color: var(--text); }
+.ha-rtile.has-on .ha-rtile-meta { color: inherit; }
+.ha-rtile-sum { color: var(--muted); font-size: var(--text-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ha-rtile.has-on .ha-rtile-sum { color: color-mix(in srgb, var(--room-ink, var(--bg)) 88%, transparent); font-weight: var(--weight-semi); }
 .ha-rtile-foot {
   flex: 1 1 auto;
   min-height: 0;
@@ -202,7 +233,7 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   gap: 10px;
   min-width: 0;
 }
-.ha-rtile-scenes { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-height: 40px; overflow: hidden; }
+.ha-rtile-scenes { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-height: 40px; overflow: hidden; flex: 0 0 auto; }
 /* One button per light: tap to turn it on or off. The dot takes the light's color. */
 .ha-rtile-lights {
   flex: 1 1 auto;
@@ -223,7 +254,7 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   padding: 0 12px 0 10px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--card-border) 80%, transparent);
-  background: color-mix(in srgb, var(--card-bg) 70%, transparent);
+  background: color-mix(in srgb, var(--surface-solid) 70%, transparent);
   color: var(--muted);
   font: inherit;
   font-size: var(--text-sm);
@@ -234,22 +265,34 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
 .ha-lpill[hidden], .ha-lpill-more[hidden] { display: none; }
 .ha-lpill::before {
   content: '';
+  flex: 0 0 auto;
   width: 9px; height: 9px;
   border-radius: 50%;
   background: color-mix(in srgb, var(--muted) 45%, transparent);
 }
-.ha-lpill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.ha-lpill.on {
-  color: var(--text);
-  border-color: color-mix(in srgb, var(--room, var(--accent)) 40%, var(--card-border));
-  background: color-mix(in srgb, var(--room, var(--accent)) 16%, var(--card-bg));
-}
-.ha-lpill.on::before {
-  flex: 0 0 auto;
-  background: var(--pill-dot, var(--room, var(--accent)));
-  box-shadow: 0 0 8px var(--pill-dot, var(--room, var(--accent)));
-}
+.ha-lpill { max-width: 100%; overflow: hidden; }
+.ha-lpill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ha-lpill-more { padding: 0 12px; font-weight: var(--weight-semi); }
+/* On a lit tile the buttons are glass over the room's color. */
+.ha-rtile.has-on :is(.ha-lpill, .ha-lpill-more) {
+  background: transparent;
+  border-color: color-mix(in srgb, var(--room-ink, var(--bg)) 40%, transparent);
+  color: color-mix(in srgb, var(--room-ink, var(--bg)) 85%, transparent);
+}
+.ha-rtile.has-on .ha-lpill::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--room-ink, var(--bg)) 60%, transparent);
+}
+.ha-rtile.has-on .ha-lpill.on {
+  background: color-mix(in srgb, var(--room-ink, var(--bg)) 22%, transparent);
+  border-color: color-mix(in srgb, var(--room-ink, var(--bg)) 55%, transparent);
+  color: var(--room-ink, var(--bg));
+  font-weight: var(--weight-semi);
+}
+.ha-rtile.has-on .ha-lpill.on::before {
+  background: var(--pill-dot, var(--room-ink, var(--bg)));
+  box-shadow: 0 0 0 1.5px var(--room-ink, var(--bg)), 0 0 10px var(--pill-dot, var(--room-ink, var(--bg)));
+}
 
 .ha-scene {
   background: var(--control-bg);
@@ -268,8 +311,21 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   border-color: var(--control-active-border);
   color: var(--control-active-ink);
 }
+.ha-rtile.has-on .ha-scene {
+  background: color-mix(in srgb, var(--room-ink, var(--bg)) 16%, transparent);
+  border-color: color-mix(in srgb, var(--room-ink, var(--bg)) 35%, transparent);
+  color: var(--room-ink, var(--bg));
+  box-shadow: none;
+}
+.ha-rtile.has-on .ha-scene.active {
+  background: var(--room-ink, var(--bg));
+  border-color: var(--room-ink, var(--bg));
+  color: var(--room, var(--text));
+  font-weight: var(--weight-semi);
+}
 html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent); }
 .ha-scene-more { align-self: center; color: var(--muted); font-size: var(--text-sm); }
+.ha-rtile.has-on .ha-scene-more { color: inherit; }
 .ha-rtile-power {
   flex: 0 0 auto;
   width: 52px; height: 52px;
@@ -283,10 +339,10 @@ html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent
 }
 .ha-rtile-power .ic { width: 24px; height: 24px; }
 .ha-rtile .ha-rtile-power.on {
-  background: var(--room, var(--accent));
-  border-color: var(--room, var(--accent));
-  color: var(--room-ink, var(--bg));
-  box-shadow: 0 6px 16px -6px var(--room, var(--accent));
+  background: var(--room-ink, var(--bg));
+  border-color: var(--room-ink, var(--bg));
+  color: var(--room, var(--accent));
+  box-shadow: var(--control-shadow);
 }
 .ha-rtile-power.on {
   background: var(--accent);

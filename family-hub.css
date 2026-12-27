@@ -4856,7 +4856,7 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
 }
 
 /* One screen (the layout with rooms): a status strip, then a grid of room
-   tiles sized by haFitRooms() so every room fits without scrolling. A tap
+   tiles laid out by haFitRooms() so every room fits without scrolling. A tap
    opens a room or a strip group in the sheet (.ha-sheet) over it. */
 .ha-view-body.is-compact {
   display: flex;
@@ -4864,10 +4864,26 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
   gap: 14px;
   overflow: hidden;
 }
+/* The status chips share out the hero band's width and height, so it has no
+   dead space on the right and the chips are big enough to read at a distance. */
+.ha-view-body.is-compact .ha-strip { align-content: stretch; }
+.ha-view-body.is-compact .ha-schip {
+  flex: 1 1 0;
+  min-width: 150px;
+  padding: 10px 18px 10px 14px;
+  gap: 12px;
+  border-radius: calc(var(--radius) + 8px);
+}
+.ha-view-body.is-compact .ha-schip-icon { font-size: 1.6rem; }
+.ha-view-body.is-compact .ha-schip-name { font-size: var(--text-md); white-space: normal; }
+.ha-view-body.is-compact .ha-schip::after { top: 10px; right: 10px; width: 9px; height: 9px; }
 
 /* The hero band, status chips, room tiles, light buttons and scene buttons
    are in home-view.css (shared with Home Remote). This file keeps the page
-   layout: the grid below, scrolling, the sheet and the phone tweaks. */
+   layout: the grid below, scrolling, the sheet and the phone tweaks.
+   haFitRooms() places each tile itself (grid-area): rows of slots, a slot
+   being a full tile or two compact tiles stacked, so the grid's rows are half
+   rows and its columns are shared out to fill every row. */
 .ha-roomgrid {
   flex: 1 1 auto;
   min-height: 0;
@@ -4879,10 +4895,11 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
 }
 .ha-roomgrid.is-tight {      /* too many rooms to read on one screen: fall back to scrolling */
   grid-template-rows: none;
-  grid-auto-rows: minmax(120px, auto);
+  grid-auto-rows: minmax(64px, auto);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.ha-roomgrid.is-tight .ha-rtile:not(.is-compact) { grid-row: span 2; }
 
 /* The sheet: one room, a strip group or one device, over the room grid */
 .ha-sheet {
@@ -6563,6 +6580,15 @@ html.wall-display :is(.week-event, .day-event-pill, .agenda-event, .cal-event) {
 }
 html.wall-display .week-event { padding: 6px 9px 6px 10px; }
 html.wall-display .week-day-num { width: 32px; height: 32px; }
+/* Home view room tiles on the panel: bigger buttons and badges while the
+   rooms fit one screen (a tight, scrolling grid keeps the regular sizes). */
+html.wall-display .ha-roomgrid:not(.is-tight) :is(.ha-lpill, .ha-lpill-more) { height: 44px; font-size: var(--text-md); padding-inline: 12px 14px; }
+html.wall-display .ha-roomgrid:not(.is-tight) .ha-scene { font-size: var(--text-md); padding: 8px 14px; }
+html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-scenes { max-height: 46px; }
+html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-power { width: 60px; height: 60px; }
+html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-power .ic { width: 28px; height: 28px; }
+html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-icon { width: 52px; height: 52px; border-radius: 16px; }
+html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-icon .ic { width: 28px; height: 28px; }
 html.wall-display .school-day-subject-chip { padding: 2px 7px; border-radius: 10px; }
 /* Wider sidebar for the larger text (300px fits desktop sizes). Desktop
    widths only, so it never fights the tablet/phone layouts. */
@@ -6738,12 +6764,12 @@ html.wall-display .assistant-confirm-actions .btn { min-width: 88px; min-height:
     overflow-y: hidden;
     padding-bottom: 2px;
   }
-  .ha-schip { flex: 0 0 auto; min-height: 48px; }
+  .ha-schip, .ha-view-body.is-compact .ha-schip { flex: 0 0 auto; min-width: 0; min-height: 48px; }
   .ha-roomgrid, .ha-roomgrid.is-tight {
     flex: 0 0 auto;
     overflow: visible;
     grid-template-rows: none;
-    grid-auto-rows: minmax(150px, auto);
+    grid-auto-rows: minmax(68px, auto);
     gap: 10px;
   }
   .ha-rtile { padding: 12px; gap: 8px; }
