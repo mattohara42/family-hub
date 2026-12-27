@@ -8687,7 +8687,7 @@ const HA_HOUSE_COVERS  = ['garage', 'gate'];   // cover device_class values that
 const HA_DOOR_CLASSES   = ['door', 'garage_door', 'opening'];   // binary_sensor classes shown as doors
 const HA_SAFETY_CLASSES = ['smoke', 'carbon_monoxide', 'gas', 'safety', 'moisture'];
 const HA_APPLIANCE_PLATFORMS = ['lg_thinq'];   // integrations whose devices get one strip chip each
-const HA_TILE_MIN_H = 96;   // room tiles shorter or narrower than these can't be read: the grid scrolls instead
+const HA_TILE_MIN_H = 190;  // a slot (one full room tile, or two compact ones) shorter or narrower than these can't be read: the grid scrolls instead
 const HA_TILE_MIN_W = 220;
 const HA_TILE_SCENES = 3;   // modes (HA scenes) shown on a room tile; the rest are in its sheet
 const HA_SCENE_RECENT_MS = 12 * 3600000;   // a scene set within this long shows as the room's current mode
@@ -9361,7 +9361,8 @@ function haRoomTile(room) {
       return { id, label: loose ? haEntityName(id) : haShortName(haEntityName(id), room.name), on: isOn, rgb: (isOn && haLightColor(st)) || null };
     }),
     loose,
-    wide: haRoomSpan(room) > 1,
+    compact: haRoomSize(room, lights) === 'compact',
+    offline: !lights.length && offline > 0,
   });
 }
 
@@ -9406,30 +9407,56 @@ function haHeroHtml(plan, rooms, byName) {
   </div>`;
 }
 
-/** How many grid columns a room tile spans: busy rooms get a wide tile. */
-function haRoomSpan(room) {
-  const n = room.id === HA_LOOSE_ROOM ? 0 : haRoomLights(room.id).length;
-  return n >= 5 ? 2 : 1;
+/**
+ * A room's tile size. One light and no modes makes a compact tile, half the
+ * height of a full one, with its power button beside the name: a light button
+ * would only repeat it. Rooms with nothing to switch are compact too.
+ */
+function haRoomSize(room, lights) {
+  return lights.length <= 1 && !(room.scenes || []).length ? 'compact' : 'full';
 }
 
-/** Size the room grid so every room fits; if the tiles would be too small to read, let it scroll. */
+/**
+ * Lay the room tiles out so every room fits and nothing is left blank. A slot
+ * is a full tile or two compact tiles stacked; haFitGrid() picks how many rows
+ * of slots, the slots are shared evenly between the rows, and each row's slots
+ * stretch to the full width. If the tiles would be too small to read, the grid
+ * scrolls instead.
+ */
 function haFitRooms() {
   const grid = document.getElementById('haRoomGrid');
   if (!grid) return;
   const r = grid.getBoundingClientRect();
   const tiles = [...grid.children];
-  let n = tiles.reduce((t, el) => t + (Number(el.dataset.span) || 1), 0);
-  let fit = haFitGrid(n, r.width, r.height);
-  if (fit.cols < 2 && n > tiles.length) {   // too narrow for wide tiles: make them all single
-    tiles.forEach(el => el.classList.remove('is-wide'));
-    n = tiles.length;
-    fit = haFitGrid(n, r.width, r.height);
-  }
+  tiles.forEach(el => { el.style.gridArea = ''; el.classList.remove('is-tall'); });
+  const slots = [];
+  let open = null;
+  tiles.forEach(el => {
+    if (el.dataset.size !== 'compact') { slots.push([el]); return; }
+    if (open) { open.push(el); open = null; } else { open = [el]; slots.push(open); }
+  });
+  const fit = haFitGrid(slots.length, r.width, r.height);
   const tight = fit.tileH < HA_TILE_MIN_H || fit.tileW < HA_TILE_MIN_W;
   grid.classList.toggle('is-tight', tight);
-  // Scrolling: as many columns as fit about 170px tiles, so a phone gets two.
-  grid.style.setProperty('--ha-cols', String(tight ? Math.max(1, Math.min(fit.cols || 4, Math.floor(r.width / 170))) : fit.cols));
-  grid.style.setProperty('--ha-rows', String(fit.rows));
+  if (tight) {
+    // Scrolling: as many columns as fit about 170px tiles, so a phone gets two.
+    grid.style.setProperty('--ha-cols', String(Math.max(1, Math.min(fit.cols || 4, Math.floor(r.width / 170)))));
+    return;
+  }
+  const rows = fit.rows, base = Math.floor(slots.length / rows), extra = slots.length % rows;
+  const cols = extra ? base * (base + 1) : base;   // both row lengths divide it evenly
+  grid.style.setProperty('--ha-cols', String(cols));
+  grid.style.setProperty('--ha-rows', String(rows * 2));   // half rows: a compact tile takes one
+  let i = 0;
+  for (let row = 0; row < rows; row++) {
+    const n = base + (row < extra ? 1 : 0), w = cols / n;
+    for (let j = 0; j < n; j++, i++) {
+      const [first, second] = slots[i], col = j * w + 1, top = row * 2 + 1;
+      first.style.gridArea = `${top} / ${col} / span ${second ? 1 : 2} / span ${w}`;
+      if (second) second.style.gridArea = `${top + 1} / ${col} / span 1 / span ${w}`;
+      else if (first.dataset.size === 'compact') first.classList.add('is-tall');   // the odd one out
+    }
+  }
 }
 
 // ── Sheet (a room, a strip group, or one device) ──

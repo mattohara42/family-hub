@@ -172,6 +172,10 @@ function hvInstallIcons(doc) {
  *   moreScenes            how many scenes didn't fit
  *   lights                [{ id, label, on, rgb }], rgb from haLightColor() or null
  *   loose, wide           the "No room yet" tile; a double-wide tile
+ *   compact               a one-line tile for a room with one light and no scenes:
+ *                         the power button sits beside the name and no light
+ *                         buttons are drawn (the power button is that light)
+ *   offline               the room's lights are all unreachable
  * Taps are data-act attributes for the caller to handle: room (open it),
  * roomall (all lights, data-svc), toggle (one light, data-eid), scene.
  */
@@ -183,24 +187,28 @@ function hvRoomTileHtml(t) {
     t.moreScenes ? `<span class="ha-scene-more">+${t.moreScenes}</span>` : ''}</div>` : '';
   const lights = t.lights || [];
   const pills = lights.map(l =>
-    `<button class="ha-lpill${l.on ? ' on' : ''}" data-act="toggle" data-eid="${hvEsc(l.id)}"${l.rgb ? ` style="--pill-dot: rgb(${l.rgb.join(' ')})"` : ''} aria-pressed="${!!l.on}">${hvEsc(l.label)}</button>`).join('');
+    `<button class="ha-lpill${l.on ? ' on' : ''}" data-act="toggle" data-eid="${hvEsc(l.id)}"${l.rgb ? ` style="--pill-dot: rgb(${l.rgb.join(' ')})"` : ''} aria-pressed="${!!l.on}"><span class="ha-lpill-label">${hvEsc(l.label)}</span></button>`).join('');
   const lightRow = `<div class="ha-rtile-lights">${pills}${lights.length ? `<button class="ha-lpill-more" data-act="room" data-area="${hvEsc(t.id)}" hidden>+0</button>` : ''}</div>`;
   const power = lights.length
     ? `<button class="ha-rtile-power${t.anyOn ? ' on' : ''}" data-act="roomall" data-svc="${t.anyOn ? 'turn_off' : 'turn_on'}" aria-label="${t.anyOn ? 'Turn off' : 'Turn on'} the lights in ${hvEsc(t.name)}">${hvIcon('lightbulb')}</button>` : '';
-  return `<div class="ha-rtile${t.anyOn ? ' has-on' : ''}${t.loose ? ' is-loose' : ''}${t.wide ? ' is-wide' : ''}" data-area="${hvEsc(t.id)}" data-span="${t.wide ? 2 : 1}" data-act="room" role="button" tabindex="0"${style ? ` style="${style}"` : ''}>
+  const cls = ['ha-rtile', t.anyOn && 'has-on', t.loose && 'is-loose', t.wide && 'is-wide', t.compact && 'is-compact', t.offline && 'is-offline'].filter(Boolean).join(' ');
+  return `<div class="${cls}" data-area="${hvEsc(t.id)}" data-span="${t.wide ? 2 : 1}" data-size="${t.compact ? 'compact' : 'full'}" data-act="room" role="button" tabindex="0"${style ? ` style="${style}"` : ''}>
     <div class="ha-rtile-top">
       <span class="ha-rtile-icon">${hvIcon(t.icon || 'lamp-ceiling')}</span>
       <span class="ha-rtile-titles">
-        <span class="ha-rtile-name">${hvEsc(t.name)}</span>
+        <span class="ha-rtile-head">
+          <span class="ha-rtile-name">${hvEsc(t.name)}</span>
+          ${t.meta ? `<span class="ha-rtile-meta">${hvEsc(t.meta)}</span>` : ''}
+        </span>
         <span class="ha-rtile-sum">${hvEsc(t.sum)}</span>
       </span>
-      ${t.meta ? `<span class="ha-rtile-meta">${hvEsc(t.meta)}</span>` : ''}
+      ${t.compact ? power : ''}
     </div>
-    ${scenes}
+    ${t.compact ? '' : `${scenes}
     <div class="ha-rtile-foot">
       ${lightRow}
       ${power}
-    </div>
+    </div>`}
   </div>`;
 }
 
@@ -249,10 +257,18 @@ function hvFitLightPills(root) {
     const more = box.querySelector('.ha-lpill-more');
     pills.forEach(p => { p.hidden = false; });
     if (more) more.hidden = true;
-    if (!box.clientHeight || box.scrollHeight <= box.clientHeight + 1) return;
+    if (!box.clientHeight) return;
+    // The row is bottom-aligned, so buttons that don't fit spill out of its
+    // top, where scrollHeight doesn't count them: check where each one sits.
+    const over = () => {
+      if (box.scrollHeight > box.clientHeight + 1) return true;
+      const top = box.getBoundingClientRect().top;
+      return [...box.children].some(el => !el.hidden && el.getBoundingClientRect().top < top - 1);
+    };
+    if (!over()) return;
     let hidden = 0;
     if (more) more.hidden = false;
-    for (let i = pills.length - 1; i >= 0 && box.scrollHeight > box.clientHeight + 1; i--) {
+    for (let i = pills.length - 1; i >= 0 && over(); i--) {
       pills[i].hidden = true;
       hidden++;
       if (more) more.textContent = `+${hidden}`;
