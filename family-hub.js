@@ -8728,6 +8728,7 @@ let _haClimateTimer = {};
 let _haUnlockArmed  = '';
 let _haUnlockTimer  = null;
 let _haSliding      = false; // a brightness slider is held: don't re-render under the finger
+const _haTintOpen   = new Set(); // lights whose color and warmth panel is open, kept across re-renders
 const _haCamSrc     = {};   // entity_id → last snapshot URL that loaded, so a re-render doesn't blank it
 
 // ── Pure helpers (mirrored in tests/home-assistant.test.js) ──
@@ -8789,6 +8790,73 @@ function haFanSpeeds(st) {
 function haLightDims(st) {
   const modes = st && st.attributes && st.attributes.supported_color_modes;
   return Array.isArray(modes) && modes.some(m => m !== 'onoff');
+}
+
+/** Home Assistant's color modes that take a color, and its warmth limits when a light gives none. */
+const HA_COLOR_MODES = ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'];
+const HA_KELVIN_DEFAULT = { min: 2000, max: 6535 };
+/** The whites and colors offered for a light (the same set as Home Remote's). */
+const HA_WHITES = [{ label: 'Warm', k: 2700 }, { label: 'Neutral', k: 4000 }, { label: 'Cool', k: 5500 }];
+const HA_COLORS = [
+  { label: 'Red', hs: [0, 100] }, { label: 'Orange', hs: [25, 100] }, { label: 'Yellow', hs: [50, 100] },
+  { label: 'Green', hs: [120, 100] }, { label: 'Teal', hs: [175, 100] }, { label: 'Blue', hs: [225, 100] },
+  { label: 'Purple', hs: [275, 100] }, { label: 'Pink', hs: [320, 70] },
+];
+
+/** Can this light change color? From the modes it lists, so a group with one color bulb can too. */
+function haLightColors(st) {
+  const modes = st && st.attributes && st.attributes.supported_color_modes;
+  return Array.isArray(modes) && modes.some(m => HA_COLOR_MODES.includes(m));
+}
+
+/** The warmest and coolest white a light takes, in kelvin, or null if it has no adjustable white. */
+function haLightWarmth(st) {
+  const a = (st && st.attributes) || {};
+  if (!Array.isArray(a.supported_color_modes) || !a.supported_color_modes.includes('color_temp')) return null;
+  const lo = Number(a.min_color_temp_kelvin), hi = Number(a.max_color_temp_kelvin);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 1000 || hi > 12000 || lo >= hi) return { ...HA_KELVIN_DEFAULT };
+  return { min: Math.ceil(lo), max: Math.floor(hi) };
+}
+
+/** The white buttons a light gets: each preset moved into its range, without repeats. */
+function haWhitesFor(range) {
+  const out = [];
+  for (const w of HA_WHITES) {
+    const k = Math.min(range.max, Math.max(range.min, w.k));
+    if (!out.some(x => Math.abs(x.k - k) < 200)) out.push({ label: w.label, k });
+  }
+  return out;
+}
+
+/** A white's color as [r, g, b], close enough for a swatch (Tanner Helland's fit). */
+function haKelvinRgb(k) {
+  const t = Math.min(40000, Math.max(1000, k)) / 100;
+  const r = t <= 66 ? 255 : 329.698727446 * (t - 60) ** -0.1332047592;
+  const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755148492;
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  return [r, g, b].map(v => Math.round(Math.min(255, Math.max(0, v))));
+}
+
+/** A color at full brightness from hue (0 to 360) and saturation (0 to 100), as [r, g, b]. */
+function haHsRgb(hue, sat) {
+  const s = Math.min(100, Math.max(0, sat)) / 100;
+  const f = n => { const k = (n + ((hue % 360) + 360) % 360 / 60) % 6; return 1 - s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(v => Math.round(v * 255));
+}
+
+/**
+ * What a light that's on is set to now: { kelvin } for a white, { hs: [h, s] } for a color,
+ * or {} when off or unknown. Used to light up the matching button.
+ */
+function haLightTint(st) {
+  const a = (st && st.attributes) || {};
+  if (!st || st.state !== 'on') return {};
+  if (a.color_mode === 'color_temp' && Number.isFinite(Number(a.color_temp_kelvin)) && a.color_temp_kelvin !== null) return { kelvin: Math.round(Number(a.color_temp_kelvin)) };
+  const hs = a.hs_color;
+  if (HA_COLOR_MODES.includes(a.color_mode) && Array.isArray(hs) && hs.length === 2 && hs.every(v => Number.isFinite(v))) {
+    return { hs: [Math.round(hs[0]) % 360, Math.round(hs[1])] };
+  }
+  return {};
 }
 
 /** Does a media_player / cover advertise a feature bit? */
@@ -9610,6 +9678,7 @@ function haTilePower(id, st) {
     const pct = isOn && st.attributes.brightness != null ? Math.max(1, Math.round(st.attributes.brightness / 255 * 100)) : 0;
     extra = `<input class="ha-range" type="range" min="1" max="100" value="${pct || 1}" data-act="bright" aria-label="Brightness of ${esc(haEntityName(id))}" />`;
   }
+  if (domain === 'light' && (haLightColors(st) || haLightWarmth(st))) extra += haTintControls(id, st);
   if (domain === 'fan') {
     const speeds = haFanSpeeds(st);
     const cur = Number(st.attributes.percentage) || 0;
@@ -9622,6 +9691,59 @@ function haTilePower(id, st) {
     }
   }
   return `<button class="ha-tile-main" data-act="toggle" aria-pressed="${isOn}">${haTileHead(id, sub)}</button>${extra}`;
+}
+
+/**
+ * Color and warmth for a light that lists them: a round button filled with the
+ * light's color now, which opens whites (warm, neutral, cool, and a slider
+ * across the light's own range) and colors (eight swatches and a hue slider).
+ * Every press or slider let-go is one light.turn_on, which turns the light on.
+ */
+function haTintControls(id, st) {
+  const name = esc(haEntityName(id));
+  const tint = haLightTint(st);
+  const warmth = haLightWarmth(st), colors = haLightColors(st);
+  const now = tint.hs ? haHsRgb(tint.hs[0], tint.hs[1]) : tint.kelvin ? haKelvinRgb(tint.kelvin) : null;
+  const open = _haTintOpen.has(id);
+  const what = colors && warmth ? 'Color and warmth' : colors ? 'Color' : 'Warmth';
+  const btn = `<button class="ha-tint-btn${now ? ' set' : ''}" data-act="tint" aria-expanded="${open}" aria-label="${what} of ${name}"${now ? ` style="--swatch: rgb(${now.join(' ')})"` : ''}><span class="ha-tint-dot"></span>${what}</button>`;
+  if (!open) return btn;
+  let panel = '';
+  if (warmth) {
+    const start = tint.kelvin || Math.round((warmth.min + warmth.max) / 2 / 50) * 50;
+    const stops = Array.from({ length: 6 }, (_, i) => `rgb(${haKelvinRgb(warmth.min + (warmth.max - warmth.min) * i / 5).join(' ')})`).join(', ');
+    panel += `<div class="ha-tint-group"><span class="ha-tile-sub">White</span>
+      <div class="ha-chips">${haWhitesFor(warmth).map(w => {
+        const active = tint.kelvin != null && Math.abs(tint.kelvin - w.k) <= 150;
+        return `<button class="ha-chip ha-white${active ? ' active' : ''}" data-act="kelvin" data-k="${w.k}" style="--swatch: rgb(${haKelvinRgb(w.k).join(' ')})"><span class="ha-tint-dot"></span>${w.label}</button>`;
+      }).join('')}</div>
+      <input class="ha-range ha-tint-range" type="range" min="${warmth.min}" max="${warmth.max}" step="50" value="${start}" data-act="kelvin" aria-label="Warmth of ${name}" style="--track: linear-gradient(90deg, ${stops})" />
+    </div>`;
+  }
+  if (colors) {
+    const sat = tint.hs && tint.hs[1] >= 30 ? tint.hs[1] : 100;
+    const stops = Array.from({ length: 7 }, (_, i) => `rgb(${haHsRgb(i * 60, 100).join(' ')})`).join(', ');
+    panel += `<div class="ha-tint-group"><span class="ha-tile-sub">Color</span>
+      <div class="ha-swatches">${HA_COLORS.map(c => {
+        let active = false;
+        if (tint.hs) { const dh = Math.abs(tint.hs[0] - c.hs[0]) % 360; active = Math.min(dh, 360 - dh) <= 12 && Math.abs(tint.hs[1] - c.hs[1]) <= 15; }
+        return `<button class="ha-swatch${active ? ' active' : ''}" data-act="hs" data-h="${c.hs[0]}" data-s="${c.hs[1]}" aria-label="${c.label}" aria-pressed="${active}" style="--swatch: rgb(${haHsRgb(c.hs[0], c.hs[1]).join(' ')})"></button>`;
+      }).join('')}</div>
+      <input class="ha-range ha-tint-range" type="range" min="0" max="359" value="${tint.hs ? tint.hs[0] : 0}" data-act="hue" data-s="${sat}" aria-label="Hue of ${name}" style="--track: linear-gradient(90deg, ${stops})" />
+    </div>`;
+  }
+  return btn + `<div class="ha-tint-panel">${panel}</div>`;
+}
+
+/** A slider was let go: brightness, warmth or hue, each one light.turn_on. */
+function haRangeChanged(input) {
+  const tile = input.closest('[data-eid]');
+  if (!tile) return;
+  const v = Number(input.value);
+  const act = input.dataset.act;
+  if (act === 'kelvin') haViewCall(tile.dataset.eid, 'light', 'turn_on', { color_temp_kelvin: v });
+  else if (act === 'hue') haViewCall(tile.dataset.eid, 'light', 'turn_on', { hs_color: [v, Number(input.dataset.s) || 100] });
+  else haViewCall(tile.dataset.eid, 'light', 'turn_on', { brightness_pct: v });
 }
 
 function haTileLock(id, st) {
@@ -9816,6 +9938,16 @@ function haViewAction(act, id, el) {
     }
     case 'fan':
       haViewCall(id, 'fan', 'set_percentage', { percentage: Number(el.dataset.pct) });
+      break;
+    case 'tint':
+      if (_haTintOpen.has(id)) _haTintOpen.delete(id); else _haTintOpen.add(id);
+      renderHaView();
+      break;
+    case 'kelvin':
+      haViewCall(id, 'light', 'turn_on', { color_temp_kelvin: Number(el.dataset.k) });
+      break;
+    case 'hs':
+      haViewCall(id, 'light', 'turn_on', { hs_color: [Number(el.dataset.h), Number(el.dataset.s)] });
       break;
     case 'cstep': {
       const key = el.dataset.key;
@@ -10085,8 +10217,7 @@ function setupHaView() {
     sheet.addEventListener('change', e => {
       if (!e.target.matches('.ha-range')) return;
       _haSliding = false;
-      const tile = e.target.closest('[data-eid]');
-      if (tile) haViewCall(tile.dataset.eid, 'light', 'turn_on', { brightness_pct: Number(e.target.value) });
+      haRangeChanged(e.target);
     });
   }
   body.addEventListener('keydown', e => {
@@ -10098,8 +10229,7 @@ function setupHaView() {
   body.addEventListener('change', e => {
     if (!e.target.matches('.ha-range')) return;
     _haSliding = false;
-    const tile = e.target.closest('[data-eid]');
-    if (tile) haViewCall(tile.dataset.eid, 'light', 'turn_on', { brightness_pct: Number(e.target.value) });
+    haRangeChanged(e.target);
   });
 
   // Edge handle: drag left to pull the view in, or just tap it. Pointer events,

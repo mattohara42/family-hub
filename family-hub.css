@@ -5035,6 +5035,24 @@ html:not(.touch-input) .ha-step:hover { border-color: var(--accent); }
 /* Brightness */
 .ha-range { width: 100%; accent-color: var(--accent); touch-action: none; }
 
+/* Color and warmth: the light's own colors come in as --swatch and --track. */
+.ha-tint-btn { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; min-height: 44px; padding: 6px 14px; border-radius: var(--chip-radius); }
+.ha-tint-btn[aria-expanded="true"] { border-color: var(--control-active-border); }
+.ha-tint-dot { width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0; background: conic-gradient(from 0deg, red, yellow, lime, cyan, blue, magenta, red); }
+.ha-tint-btn.set .ha-tint-dot, .ha-white .ha-tint-dot { background: var(--swatch); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 20%, transparent); }
+.ha-white .ha-tint-dot { width: 14px; height: 14px; }
+.ha-white { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.ha-tint-panel { display: flex; flex-direction: column; gap: 14px; padding: 12px; border-radius: var(--chip-radius); background: var(--well-bg); }
+.ha-tint-group { display: flex; flex-direction: column; gap: 8px; }
+.ha-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 8px; }
+.ha-swatch { height: 44px; padding: 0; border-radius: 999px; border: 2px solid transparent; background: var(--swatch) padding-box; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 15%, transparent); cursor: pointer; touch-action: manipulation; }
+.ha-swatch.active { border-color: var(--text); box-shadow: inset 0 0 0 3px var(--surface-solid); }
+.ha-tint-range { -webkit-appearance: none; appearance: none; height: 44px; background: transparent; }
+.ha-tint-range::-webkit-slider-runnable-track { height: 14px; border-radius: 999px; background: var(--track); }
+.ha-tint-range::-moz-range-track { height: 14px; border-radius: 999px; background: var(--track); }
+.ha-tint-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; margin-top: -8px; border-radius: 50%; background: var(--surface-solid); border: 2px solid var(--text); }
+.ha-tint-range::-moz-range-thumb { width: 26px; height: 26px; border-radius: 50%; background: var(--surface-solid); border: 2px solid var(--text); }
+
 /* Thermostat */
 .ha-climate-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .ha-climate-now { display: flex; flex-direction: column; }
