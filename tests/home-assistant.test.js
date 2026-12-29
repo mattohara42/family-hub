@@ -511,3 +511,102 @@ test("home-view.css uses theme tokens, not literal colors", () => {
   a.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b/);
   a.doesNotMatch(css, /rgba?\(\s*\d/);
 });
+
+// ── Color and warmth (spliced verbatim from family-hub.js) ──
+/** Home Assistant's color modes that take a color, and its warmth limits when a light gives none. */
+const HA_COLOR_MODES = ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'];
+const HA_KELVIN_DEFAULT = { min: 2000, max: 6535 };
+/** The whites and colors offered for a light (the same set as Home Remote's). */
+const HA_WHITES = [{ label: 'Warm', k: 2700 }, { label: 'Neutral', k: 4000 }, { label: 'Cool', k: 5500 }];
+const HA_COLORS = [
+  { label: 'Red', hs: [0, 100] }, { label: 'Orange', hs: [25, 100] }, { label: 'Yellow', hs: [50, 100] },
+  { label: 'Green', hs: [120, 100] }, { label: 'Teal', hs: [175, 100] }, { label: 'Blue', hs: [225, 100] },
+  { label: 'Purple', hs: [275, 100] }, { label: 'Pink', hs: [320, 70] },
+];
+
+/** Can this light change color? From the modes it lists, so a group with one color bulb can too. */
+function haLightColors(st) {
+  const modes = st && st.attributes && st.attributes.supported_color_modes;
+  return Array.isArray(modes) && modes.some(m => HA_COLOR_MODES.includes(m));
+}
+
+/** The warmest and coolest white a light takes, in kelvin, or null if it has no adjustable white. */
+function haLightWarmth(st) {
+  const a = (st && st.attributes) || {};
+  if (!Array.isArray(a.supported_color_modes) || !a.supported_color_modes.includes('color_temp')) return null;
+  const lo = Number(a.min_color_temp_kelvin), hi = Number(a.max_color_temp_kelvin);
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || lo < 1000 || hi > 12000 || lo >= hi) return { ...HA_KELVIN_DEFAULT };
+  return { min: Math.ceil(lo), max: Math.floor(hi) };
+}
+
+/** The white buttons a light gets: each preset moved into its range, without repeats. */
+function haWhitesFor(range) {
+  const out = [];
+  for (const w of HA_WHITES) {
+    const k = Math.min(range.max, Math.max(range.min, w.k));
+    if (!out.some(x => Math.abs(x.k - k) < 200)) out.push({ label: w.label, k });
+  }
+  return out;
+}
+
+/** A white's color as [r, g, b], close enough for a swatch (Tanner Helland's fit). */
+function haKelvinRgb(k) {
+  const t = Math.min(40000, Math.max(1000, k)) / 100;
+  const r = t <= 66 ? 255 : 329.698727446 * (t - 60) ** -0.1332047592;
+  const g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * (t - 60) ** -0.0755148492;
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+  return [r, g, b].map(v => Math.round(Math.min(255, Math.max(0, v))));
+}
+
+/** A color at full brightness from hue (0 to 360) and saturation (0 to 100), as [r, g, b]. */
+function haHsRgb(hue, sat) {
+  const s = Math.min(100, Math.max(0, sat)) / 100;
+  const f = n => { const k = (n + ((hue % 360) + 360) % 360 / 60) % 6; return 1 - s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(v => Math.round(v * 255));
+}
+
+/**
+ * What a light that's on is set to now: { kelvin } for a white, { hs: [h, s] } for a color,
+ * or {} when off or unknown. Used to light up the matching button.
+ */
+function haLightTint(st) {
+  const a = (st && st.attributes) || {};
+  if (!st || st.state !== 'on') return {};
+  if (a.color_mode === 'color_temp' && Number.isFinite(Number(a.color_temp_kelvin)) && a.color_temp_kelvin !== null) return { kelvin: Math.round(Number(a.color_temp_kelvin)) };
+  const hs = a.hs_color;
+  if (HA_COLOR_MODES.includes(a.color_mode) && Array.isArray(hs) && hs.length === 2 && hs.every(v => Number.isFinite(v))) {
+    return { hs: [Math.round(hs[0]) % 360, Math.round(hs[1])] };
+  }
+  return {};
+}
+
+
+test('haLightColors and haLightWarmth: only from the modes a light lists', () => {
+  a.equal(haLightColors({ attributes: { supported_color_modes: ['color_temp', 'rgbww'] } }), true);
+  a.equal(haLightColors({ attributes: { supported_color_modes: ['hs'] } }), true);
+  a.equal(haLightColors({ attributes: { supported_color_modes: ['color_temp'] } }), false);
+  a.equal(haLightColors({ attributes: { supported_color_modes: ['brightness'] } }), false);
+  a.equal(haLightColors({ attributes: {} }), false);
+  a.deepEqual(haLightWarmth({ attributes: { supported_color_modes: ['color_temp'], min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500 } }), { min: 2200, max: 6500 });
+  a.deepEqual(haLightWarmth({ attributes: { supported_color_modes: ['color_temp'] } }), { min: 2000, max: 6535 });   // HA's defaults
+  a.equal(haLightWarmth({ attributes: { supported_color_modes: ['hs'] } }), null);
+});
+
+test('haWhitesFor: presets move into the light\'s range without repeats', () => {
+  a.deepEqual(haWhitesFor({ min: 2200, max: 6500 }).map(w => w.k), [2700, 4000, 5500]);
+  a.deepEqual(haWhitesFor({ min: 2700, max: 4000 }).map(w => w.k), [2700, 4000]);
+});
+
+test('haLightTint: the current white or color, only while on', () => {
+  a.deepEqual(haLightTint({ state: 'on', attributes: { color_mode: 'color_temp', color_temp_kelvin: 2702.4 } }), { kelvin: 2702 });
+  a.deepEqual(haLightTint({ state: 'on', attributes: { color_mode: 'rgbww', hs_color: [255.4, 68.6] } }), { hs: [255, 69] });
+  a.deepEqual(haLightTint({ state: 'off', attributes: { color_mode: 'hs', hs_color: [10, 90] } }), {});
+  a.deepEqual(haLightTint({ state: 'on', attributes: { color_mode: 'hs', hs_color: ['x', 90] } }), {});
+});
+
+test('haHsRgb and haKelvinRgb: swatch colors', () => {
+  a.deepEqual(haHsRgb(0, 100), [255, 0, 0]);
+  a.deepEqual(haHsRgb(240, 100), [0, 0, 255]);
+  const warm = haKelvinRgb(2200), cool = haKelvinRgb(6500);
+  a.ok(warm[2] < 120 && cool[2] > 240);
+});
