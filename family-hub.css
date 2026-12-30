@@ -2795,6 +2795,9 @@ body.eggs-unlocked .settings-nav-group--gated { display: block; }
 }
 .settings-panel { display: none; }
 .settings-panel.active { display: block; }
+/* Forms that only scope a password box for the password manager (see
+   family-hub.html); they mustn't add a box of their own to the layout. */
+form.pw-scope { display: contents; }
 .settings-panels {
   flex: 1;
   overflow-y: auto;

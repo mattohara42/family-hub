@@ -640,7 +640,7 @@
         <div id="assistantVoiceStatus" class="assistant-voice-status" role="status" style="display:none"></div>
         <div class="assistant-input-row">
           <button class="assistant-mic" id="assistantMicBtn" onclick="toggleAssistantMic()" title="Speak" aria-label="Speak" style="display:none"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></button>
-          <input type="text" id="assistantInput" class="assistant-input"
+          <input type="text" id="assistantInput" class="assistant-input" autocomplete="off"
                  placeholder="Ask anything…" aria-label="Message to Family Assistant"
                  onkeydown="if(event.key==='Enter')sendAssistantMessage()" />
           <button class="assistant-send" onclick="sendAssistantMessage()" title="Send" aria-label="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
@@ -986,11 +986,17 @@
           </div>
         </div>
         <div class="settings-section-head">AI provider</div>
+        <!-- Every password box sits in its own <form class="pw-scope">. Chromium's
+             password manager groups form-less fields into one page-wide form and fills
+             a saved login's user name into the nearest visible text box before the
+             first password box, which was Alfred's input on the wall panel. -->
+        <form class="pw-scope" autocomplete="off" onsubmit="return false">
         <div class="field">
           <label>Gemini API key</label>
           <input type="password" id="settingMealAiKey" placeholder="Paste your API key" autocomplete="off" />
           <p class="settings-hint">Leave blank on the Netlify site: it uses the server key (<code>GEMINI_KEY</code>). Only needed when running locally without <code>netlify dev</code>. Stored on this device only. Also powers meal suggestions.</p>
         </div>
+        </form>
       </div><!-- /assistant -->
 
       <!-- ── Calendar ── -->
@@ -1600,6 +1606,8 @@
 
         <div class="lc-section">
           <div class="lc-section-title"><svg class="ic ic-lead" aria-hidden="true"><use href="#i-house"/></svg>Connection</div>
+          <!-- Own form for the password manager; see the Gemini key's comment. -->
+          <form class="pw-scope" autocomplete="off" onsubmit="return false">
           <div class="field">
             <label>Base URL</label>
             <input id="haBaseUrl" type="url" class="lc-input" placeholder="https://familypi.tail1234.ts.net" />
@@ -1608,6 +1616,7 @@
             <label>Long-lived access token</label>
             <input id="haTokenInput" type="password" class="lc-input" autocomplete="off" placeholder="Paste token" />
           </div>
+          </form>
           <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
             <button class="btn btn-secondary btn-sm" onclick="testHaConnection()">Test connection</button>
             <span id="haTestResult" class="ha-test"></span>
