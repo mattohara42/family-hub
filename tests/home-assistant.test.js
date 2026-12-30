@@ -116,12 +116,17 @@ function haSupports(st, bit) {
 function haFanSpeeds(st) {
   const a = (st && st.attributes) || {};
   const step = Number(a.percentage_step);
-  const steps = step > 0 && step < 100 ? Math.round(100 / step) : 0;
-  const n = steps >= 2 && steps <= 6 ? steps : haSupports(st, HA_FAN_SPEED) ? 3 : 0;
+  const steps = step > 0 ? Math.round(100 / step) : 0;
+  const n = steps >= 2 && steps <= 6 ? steps : (steps === 0 || steps > 10) && haSupports(st, HA_FAN_SPEED) ? 3 : 0;
   if (!n) return null;
   return Array.from({ length: n }, (_, i) => Math.floor((i + 1) * 100 / n));
 }
 
+function haFanSpeedOf(pct, n) {
+  return pct > 0 ? Math.min(n, Math.max(1, Math.ceil(pct * n / 100 - 1e-6))) : 0;
+}
+
+/** A fan's speeds by name: three are Low, Medium and High, any other count is numbered. */
 function haFanSpeedNames(n) {
   return n === 3 ? ['Low', 'Medium', 'High'] : Array.from({ length: n }, (_, i) => String(i + 1));
 }
@@ -403,6 +408,12 @@ test('haFanSpeeds: a fan that takes any percentage, like a fan group, gets Low, 
   a.deepEqual(haFanSpeedNames(3), ['Low', 'Medium', 'High']);
   a.deepEqual(haFanSpeedNames(4), ['1', '2', '3', '4']);
   a.equal(haFanSpeeds({ attributes: { supported_features: 48 } }), null);   // on and off only
+  a.equal(haFanSpeeds({ attributes: { percentage_step: 100, supported_features: 53 } }), null);   // one speed: no buttons
+  a.equal(haFanSpeeds({ attributes: { percentage_step: 12.5, supported_features: 53 } }), null);   // 8 steps: as before, none
+});
+
+test('haFanSpeedOf: reads a percentage as Home Assistant does', () => {
+  a.deepEqual([0, 16, 33, 34, 66, 67, 83, 100].map(p => haFanSpeedOf(p, 3)), [0, 1, 1, 2, 2, 3, 3, 3]);
 });
 
 test('haFanSeason: summer or winter only for a fan that can reverse', () => {
@@ -568,11 +579,11 @@ test("hvRoomTileHtml: fan chips and the season switch, in place of fan-only ligh
     scenes: [{ id: "scene.d", label: "Movie", active: false }], lights: [{ id: "light.den_fan1", label: "Fan 1 Light", on: true }] };
   const fan = { id: "fan.den_fans", name: "Ceiling <Fans>", named: false, live: true,
     chips: [{ label: "Off", act: "fanoff", active: false }, { label: "Low", act: "fan", pct: 33, active: false }, { label: "Medium", act: "fan", pct: 66, active: true }],
-    season: { now: "winter", dir: "forward" } };
+    season: { now: "winter", summer: "forward", winter: "reverse" } };
   const html = hvRoomTileHtml({ ...base, fans: [fan], hidePills: true });
   a.doesNotMatch(html, /ha-lpill"|class="ha-lpill /);
   a.match(html, /class="ha-rtile-power on"/);   // the power button stays
-  a.match(html, /<div class="ha-rtile-fans"><div class="ha-rtile-fan" data-eid="fan.den_fans"/);
+  a.match(html, /<div class="ha-rtile-fans"><div class="ha-rtile-fan" data-eid="fan.den_fans" role="group" aria-label="Ceiling &lt;Fans&gt;"><button class="ha-scene ha-fan-season"/);
   a.match(html, /class="ha-scene active" data-act="fan" data-pct="66" aria-pressed="true">Medium</);
   a.match(html, /data-act="fanoff"/);
   a.match(html, /data-act="fandir" data-dir="forward" aria-label="Ceiling &lt;Fans&gt; set for winter. Switch to summer"/);
@@ -583,6 +594,9 @@ test("hvRoomTileHtml: fan chips and the season switch, in place of fan-only ligh
   a.match(kept, /<\/div><div class="ha-rtile-fan"[^>]*>[\s\S]*<div class="ha-rtile-foot">/);
   a.match(kept, /aria-pressed="false" disabled>Off/);
   a.doesNotMatch(kept, /fandir/);
+  // A fan group with its fans off reports no direction: both seasons show, each setting its own.
+  const both = hvRoomTileHtml({ ...base, fans: [{ ...fan, season: { now: null, summer: "forward", winter: "reverse" } }], hidePills: true });
+  a.match(both, /data-dir="forward" aria-label="Set Ceiling &lt;Fans&gt; for summer"[\s\S]*data-dir="reverse" aria-label="Set Ceiling &lt;Fans&gt; for winter"/);
 });
 
 test("home-view.css uses theme tokens, not literal colors", () => {

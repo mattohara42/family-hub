@@ -8791,10 +8791,15 @@ const HA_FAN_WINTER = HA_FAN_SUMMER === 'forward' ? 'reverse' : 'forward';
 function haFanSpeeds(st) {
   const a = (st && st.attributes) || {};
   const step = Number(a.percentage_step);
-  const steps = step > 0 && step < 100 ? Math.round(100 / step) : 0;
-  const n = steps >= 2 && steps <= 6 ? steps : haSupports(st, HA_FAN_SPEED) ? 3 : 0;
+  const steps = step > 0 ? Math.round(100 / step) : 0;
+  const n = steps >= 2 && steps <= 6 ? steps : (steps === 0 || steps > 10) && haSupports(st, HA_FAN_SPEED) ? 3 : 0;
   if (!n) return null;
   return Array.from({ length: n }, (_, i) => Math.floor((i + 1) * 100 / n));
+}
+
+/** Which of n speeds a percentage is, as Home Assistant reads it (percentage_to_ordered_list_item): 0 when off. */
+function haFanSpeedOf(pct, n) {
+  return pct > 0 ? Math.min(n, Math.max(1, Math.ceil(pct * n / 100 - 1e-6))) : 0;
 }
 
 /** A fan's speeds by name: three are Low, Medium and High, any other count is numbered. */
@@ -8802,7 +8807,11 @@ function haFanSpeedNames(n) {
   return n === 3 ? ['Low', 'Medium', 'High'] : Array.from({ length: n }, (_, i) => String(i + 1));
 }
 
-/** 'summer' or 'winter' for a fan that can reverse, from the way it turns now; null otherwise. */
+/**
+ * 'summer' or 'winter' for a fan that can reverse, from the way it turns now;
+ * null otherwise. A fan group reports no direction while its fans are off, so
+ * whether a fan can reverse at all is haSupports(st, HA_FAN_DIRECTION).
+ */
 function haFanSeason(st) {
   if (!haSupports(st, HA_FAN_DIRECTION)) return null;
   const dir = st.attributes.direction;
@@ -9439,10 +9448,13 @@ function haRoomTile(room) {
   const scenes = haSortScenes(room.scenes);
   const recent = haRecentScene(scenes);
   // A room whose only lights are its ceiling fans' lights shows no light
-  // buttons: the power button does the same. Its fans show as chips instead.
-  const fans = loose ? [] : haTileFans(room.ids);
+  // buttons: the power button does the same. Its fans show as chips in their
+  // place. A room with other lights keeps its light buttons, and its fans stay
+  // in its sheet: a wall panel tile has no height to spare for another row.
+  const roomFans = loose ? [] : haTileFans(room.ids);
   const fanLights = haFanLights(room.ids, haReg);
-  const hidePills = fans.length > 0 && lights.length > 0 && lights.every(id => fanLights.has(id));
+  const hidePills = roomFans.length > 0 && lights.length > 0 && lights.every(id => fanLights.has(id));
+  const fans = hidePills ? roomFans : [];
   return hvRoomTileHtml({
     id: room.id,
     name: room.name,
@@ -9500,14 +9512,14 @@ function haFanTileRow(id, roomName, named) {
   const chips = [{ label: 'Off', act: 'fanoff', active: !on }];
   if (speeds) {
     const names = haFanSpeedNames(speeds.length);
-    speeds.forEach((p, i) => chips.push({ label: names[i], act: 'fan', pct: p, active: on && Math.abs(cur - p) < 100 / speeds.length / 2 }));
+    const level = on ? haFanSpeedOf(cur, speeds.length) : 0;
+    speeds.forEach((p, i) => chips.push({ label: names[i], act: 'fan', pct: p, active: level === i + 1 }));
   } else {
     chips.push({ label: 'On', act: 'fanon', active: on });
   }
-  const now = haFanSeason(st);
   return {
     id, name: haShortName(haEntityName(id), roomName), named, live, chips,
-    season: now ? { now, dir: now === 'summer' ? HA_FAN_WINTER : HA_FAN_SUMMER } : null,
+    season: haSupports(st, HA_FAN_DIRECTION) ? { now: haFanSeason(st), summer: HA_FAN_SUMMER, winter: HA_FAN_WINTER } : null,
   };
 }
 
@@ -9763,13 +9775,13 @@ function haTilePower(id, st) {
     if (speeds) {
       const names = haFanSpeedNames(speeds.length);
       extra = `<div class="ha-chips">${speeds.map((p, i) => {
-        const active = isOn && Math.abs(cur - p) < 100 / speeds.length / 2;
+        const active = isOn && haFanSpeedOf(cur, speeds.length) === i + 1;
         return `<button class="ha-chip${active ? ' active' : ''}" data-act="fan" data-pct="${p}">${names[i]}</button>`;
       }).join('')}</div>`;
     }
     // Summer or winter, for a fan that can reverse. Set whether it's on or off.
     const season = haFanSeason(st);
-    if (season) {
+    if (haSupports(st, HA_FAN_DIRECTION)) {
       extra += `<div class="ha-chips">${[['summer', 'Summer', HA_FAN_SUMMER], ['winter', 'Winter', HA_FAN_WINTER]].map(([key, label, dir]) =>
         `<button class="ha-chip${season === key ? ' active' : ''}" data-act="fandir" data-dir="${dir}" aria-pressed="${season === key}">${label}</button>`).join('')}</div>`;
     }

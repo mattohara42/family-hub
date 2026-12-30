@@ -71,8 +71,7 @@ const HV_ICONS = {
   'snowflake': '<line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/>',
   'utensils': '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2" fill="none"/><path d="M7 2v20" fill="none"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7" fill="none"/>',
   'tv': '<rect width="20" height="15" x="2" y="7" rx="2" ry="2"/><polyline points="17 2 12 7 7 2"/>',
-  'lightbulb': '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
-  'fan': '<path d="M10.827 16.379a6.082 6.082 0 0 1-8.618-7.002l5.412 1.45a6.082 6.082 0 0 1 7.002-8.618l-1.45 5.412a6.082 6.082 0 0 1 8.618 7.002l-5.412-1.45a6.082 6.082 0 0 1-7.002 8.618l1.45-5.412Z"/><path d="M12 12v.01"/>'
+  'lightbulb': '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>'
 };
 
 /** The Lucide icon for a room, from its name. */
@@ -178,10 +177,12 @@ function hvInstallIcons(doc) {
  *                         buttons are drawn (the power button is that light)
  *   offline               the room's lights are all unreachable
  *   fans                  the room's fans as chip rows, each { id, name, named,
- *                         live, chips: [{ label, act, pct, active }],
- *                         season: { now: 'summer' | 'winter', dir } or null }:
- *                         chips in the scene chips' style, then one chip that
- *                         shows the season and switches to the other (dir)
+ *                         live, chips: [{ label, act, pct, active }], season }:
+ *                         first one chip that shows the season and switches to
+ *                         the other, then chips in the scene chips' style.
+ *                         season is { now: 'summer' | 'winter' | null, summer,
+ *                         winter } (the directions), or null for a fan that
+ *                         can't reverse; with now null both seasons show
  *   hidePills             leave the light buttons out (every light is a fan's,
  *                         and the power button does the same); the fan chips
  *                         take their place in the bottom row
@@ -196,10 +197,18 @@ function hvRoomTileHtml(t) {
     `<button class="ha-scene${s.active ? ' active' : ''}" data-act="scene" data-eid="${hvEsc(s.id)}">${hvEsc(s.label)}</button>`).join('')}${
     t.moreScenes ? `<span class="ha-scene-more">+${t.moreScenes}</span>` : ''}</div>` : '';
   const lights = t.lights || [];
+  const seasonChips = f => {
+    const s = f.season, off = f.live ? '' : ' disabled';
+    if (!s) return '';
+    const chip = (key, dir, label) => `<button class="ha-scene ha-fan-season" data-act="fandir" data-dir="${hvEsc(dir)}" aria-label="${label}"${off}>${
+      hvIcon(key === 'summer' ? 'sun-medium' : 'snowflake')}${key === 'summer' ? 'Summer' : 'Winter'}</button>`;
+    if (s.now === 'summer') return chip('summer', s.winter, `${hvEsc(f.name)} set for summer. Switch to winter`);
+    if (s.now === 'winter') return chip('winter', s.summer, `${hvEsc(f.name)} set for winter. Switch to summer`);
+    return chip('summer', s.summer, `Set ${hvEsc(f.name)} for summer`) + chip('winter', s.winter, `Set ${hvEsc(f.name)} for winter`);
+  };
   const fanRows = (t.fans || []).map(f => `<div class="ha-rtile-fan" data-eid="${hvEsc(f.id)}" role="group" aria-label="${hvEsc(f.name)}">${
-    f.named ? `<span class="ha-fan-name">${hvEsc(f.name)}</span>` : `<span class="ha-fan-icon">${hvIcon('fan')}</span>`}${
-    (f.chips || []).map(c => `<button class="ha-scene${c.active ? ' active' : ''}" data-act="${hvEsc(c.act)}"${c.pct != null ? ` data-pct="${Number(c.pct)}"` : ''} aria-pressed="${!!c.active}"${f.live ? '' : ' disabled'}>${hvEsc(c.label)}</button>`).join('')}${
-    f.season ? `<button class="ha-scene ha-fan-season" data-act="fandir" data-dir="${hvEsc(f.season.dir)}" aria-label="${hvEsc(f.name)} set for ${f.season.now === 'summer' ? 'summer. Switch to winter' : 'winter. Switch to summer'}"${f.live ? '' : ' disabled'}>${hvIcon(f.season.now === 'summer' ? 'sun-medium' : 'snowflake')}${f.season.now === 'summer' ? 'Summer' : 'Winter'}</button>` : ''}</div>`).join('');
+    f.named ? `<span class="ha-fan-name">${hvEsc(f.name)}</span>` : ''}${seasonChips(f)}${
+    (f.chips || []).map(c => `<button class="ha-scene${c.active ? ' active' : ''}" data-act="${hvEsc(c.act)}"${c.pct != null ? ` data-pct="${Number(c.pct)}"` : ''} aria-pressed="${!!c.active}"${f.live ? '' : ' disabled'}>${hvEsc(c.label)}</button>`).join('')}</div>`).join('');
   const pills = (t.hidePills ? [] : lights).map(l =>
     `<button class="ha-lpill${l.on ? ' on' : ''}" data-act="toggle" data-eid="${hvEsc(l.id)}"${l.rgb ? ` style="--pill-dot: rgb(${l.rgb.join(' ')})"` : ''} aria-pressed="${!!l.on}"><span class="ha-lpill-label">${hvEsc(l.label)}</span></button>`).join('');
   const lightRow = `<div class="ha-rtile-lights">${pills}${lights.length ? `<button class="ha-lpill-more" data-act="room" data-area="${hvEsc(t.id)}" hidden>+0</button>` : ''}</div>`;
