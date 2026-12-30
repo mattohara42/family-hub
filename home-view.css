@@ -324,6 +324,18 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   font-weight: var(--weight-semi);
 }
 html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent); }
+/* A room's fans: a summer or winter switch, then chips in the scene chips'
+   style (Off, Low, Medium, High), in one row that scrolls sideways when the
+   tile is narrow, so the switch always shows. With no light buttons, the row
+   sits in the bottom row in their place. */
+.ha-rtile-fans { flex: 1 1 auto; min-width: 0; align-self: flex-end; }
+.ha-rtile-fan { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; overflow-x: auto; scrollbar-width: none; }
+.ha-rtile-fan::-webkit-scrollbar { display: none; }
+.ha-rtile-fan .ha-scene { flex: 0 0 auto; }
+.ha-rtile-fan .ha-scene:disabled { opacity: .5; cursor: default; }
+.ha-fan-name { flex: 0 0 auto; font-size: var(--text-sm); font-weight: var(--weight-semi); }
+.ha-fan-season { display: inline-flex; align-items: center; gap: 5px; }
+.ha-fan-season .ic { width: 15px; height: 15px; }
 .ha-scene-more { align-self: center; color: var(--muted); font-size: var(--text-sm); }
 .ha-rtile.has-on .ha-scene-more { color: inherit; }
 .ha-rtile-power {

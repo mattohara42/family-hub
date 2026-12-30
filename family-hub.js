@@ -8773,17 +8773,49 @@ function haHvacLabel(v) {
   }[v] || String(v || '');
 }
 
+// fan supported_features bits (FanEntityFeature)
+const HA_FAN_SPEED = 1, HA_FAN_DIRECTION = 4;
+// Which way a ceiling fan turns in summer, as Home Assistant names it. Most
+// ceiling fans call the summer way (counterclockwise from below, pushing air
+// down) forward. If a fan does it the other way round, change this one word.
+const HA_FAN_SUMMER = 'forward';
+const HA_FAN_WINTER = HA_FAN_SUMMER === 'forward' ? 'reverse' : 'forward';
+
 /**
- * Speed buttons for a fan: the percentages its steps allow ([33, 67, 100] for a
- * 3-speed fan), or null when it has no steps or too many to show as buttons.
+ * Speed buttons for a fan: the percentages its steps allow ([33, 66, 100] for a
+ * 3-speed fan), or null when it has no speed control. A fan that takes any
+ * percentage (a fan group reports a step of 1) gets three: Low, Medium, High.
+ * Rounded down, as Home Assistant's ordered_list_item_to_percentage does, so
+ * 66 reads back as the middle speed (67 is the top one).
  */
 function haFanSpeeds(st) {
   const a = (st && st.attributes) || {};
   const step = Number(a.percentage_step);
-  if (!step || step <= 0 || step >= 100) return null;
-  const n = Math.round(100 / step);
-  if (n < 2 || n > 6) return null;
-  return Array.from({ length: n }, (_, i) => Math.round((i + 1) * 100 / n));
+  const steps = step > 0 ? Math.round(100 / step) : 0;
+  const n = steps >= 2 && steps <= 6 ? steps : (steps === 0 || steps > 10) && haSupports(st, HA_FAN_SPEED) ? 3 : 0;
+  if (!n) return null;
+  return Array.from({ length: n }, (_, i) => Math.floor((i + 1) * 100 / n));
+}
+
+/** Which of n speeds a percentage is, as Home Assistant reads it (percentage_to_ordered_list_item): 0 when off. */
+function haFanSpeedOf(pct, n) {
+  return pct > 0 ? Math.min(n, Math.max(1, Math.ceil(pct * n / 100 - 1e-6))) : 0;
+}
+
+/** A fan's speeds by name: three are Low, Medium and High, any other count is numbered. */
+function haFanSpeedNames(n) {
+  return n === 3 ? ['Low', 'Medium', 'High'] : Array.from({ length: n }, (_, i) => String(i + 1));
+}
+
+/**
+ * 'summer' or 'winter' for a fan that can reverse, from the way it turns now;
+ * null otherwise. A fan group reports no direction while its fans are off, so
+ * whether a fan can reverse at all is haSupports(st, HA_FAN_DIRECTION).
+ */
+function haFanSeason(st) {
+  if (!haSupports(st, HA_FAN_DIRECTION)) return null;
+  const dir = st.attributes.direction;
+  return dir === HA_FAN_SUMMER ? 'summer' : dir === HA_FAN_WINTER ? 'winter' : null;
 }
 
 /** Can this light dim? HA lists 'onoff' alone for lights that can't. */
@@ -9403,7 +9435,11 @@ function haRoomTile(room) {
     .slice().sort((a, b) => haEntityName(a).localeCompare(haEntityName(b), undefined, { numeric: true }));
   const on = lights.filter(id => haAll[id].state === 'on').length;
   const others = room.ids.filter(id => haEntityDomain(id) !== 'light');
-  const othersOn = others.filter(id => ['on', 'playing', 'open'].includes(haAll[id] && haAll[id].state)).length;
+  const grouped = new Set(others.filter(id => haEntityDomain(id) === 'fan').flatMap(id => {
+    const m = haAll[id] && haAll[id].attributes && haAll[id].attributes.entity_id;
+    return Array.isArray(m) ? m : [];
+  }));   // a fan group counts once, not once more for each fan it runs
+  const othersOn = others.filter(id => !grouped.has(id) && ['on', 'playing', 'open'].includes(haAll[id] && haAll[id].state)).length;
   const offline = room.ids.filter(id => haEntityDomain(id) === 'light' && !haIsLive(haAll[id])).length;
   const sum = lights.length
     ? (on ? `${on} of ${lights.length} light${lights.length === 1 ? '' : 's'} on` : lights.length === 1 ? 'Light off' : 'Lights off')
@@ -9411,6 +9447,14 @@ function haRoomTile(room) {
     : `${room.ids.length} device${room.ids.length === 1 ? '' : 's'}`;
   const scenes = haSortScenes(room.scenes);
   const recent = haRecentScene(scenes);
+  // A room whose only lights are its ceiling fans' lights shows no light
+  // buttons: the power button does the same. Its fans show as chips in their
+  // place. A room with other lights keeps its light buttons, and its fans stay
+  // in its sheet: a wall panel tile has no height to spare for another row.
+  const roomFans = loose ? [] : haTileFans(room.ids);
+  const fanLights = haFanLights(room.ids, haReg);
+  const hidePills = roomFans.length > 0 && lights.length > 0 && lights.every(id => fanLights.has(id));
+  const fans = hidePills ? roomFans : [];
   return hvRoomTileHtml({
     id: room.id,
     name: room.name,
@@ -9428,10 +9472,55 @@ function haRoomTile(room) {
       const isOn = st.state === 'on';
       return { id, label: loose ? haEntityName(id) : haShortName(haEntityName(id), room.name), on: isOn, rgb: (isOn && haLightColor(st)) || null };
     }),
+    fans: fans.map(id => haFanTileRow(id, room.name, fans.length > 1)),
+    hidePills,
     loose,
-    compact: haRoomSize(room, lights) === 'compact',
+    compact: !fans.length && haRoomSize(room, lights) === 'compact',
     offline: !lights.length && offline > 0,
   });
+}
+
+/** The fans a room tile shows, in name order: a fan group stands in for the fans it runs. */
+function haTileFans(ids) {
+  const fans = (ids || []).filter(id => haEntityDomain(id) === 'fan' && haAll[id]);
+  const grouped = new Set(fans.flatMap(id => {
+    const m = haAll[id].attributes && haAll[id].attributes.entity_id;
+    return Array.isArray(m) ? m : [];
+  }));
+  return fans.filter(id => !grouped.has(id)).sort((a, b) => haEntityName(a).localeCompare(haEntityName(b), undefined, { numeric: true }));
+}
+
+/**
+ * The lights in a room that belong to one of its fans: on the fan's own device,
+ * or with the fan's name after the domain (light.den_fan for fan.den_fan).
+ */
+function haFanLights(ids, reg) {
+  const fans = (ids || []).filter(id => haEntityDomain(id) === 'fan');
+  const devs = new Set(fans.map(id => reg && reg.deviceOf[id]).filter(Boolean));
+  const names = new Set(fans.map(id => id.slice(4)));
+  return new Set((ids || []).filter(id => haEntityDomain(id) === 'light'
+    && ((reg && reg.deviceOf[id] && devs.has(reg.deviceOf[id])) || names.has(id.slice(6)))));
+}
+
+/** One fan's chip row for a room tile (hvRoomTileHtml's fans). */
+function haFanTileRow(id, roomName, named) {
+  const st = haAll[id];
+  const live = haIsLive(st);
+  const on = st.state === 'on';
+  const cur = Number(st.attributes && st.attributes.percentage) || 0;
+  const speeds = haFanSpeeds(st);
+  const chips = [{ label: 'Off', act: 'fanoff', active: !on }];
+  if (speeds) {
+    const names = haFanSpeedNames(speeds.length);
+    const level = on ? haFanSpeedOf(cur, speeds.length) : 0;
+    speeds.forEach((p, i) => chips.push({ label: names[i], act: 'fan', pct: p, active: level === i + 1 }));
+  } else {
+    chips.push({ label: 'On', act: 'fanon', active: on });
+  }
+  return {
+    id, name: haShortName(haEntityName(id), roomName), named, live, chips,
+    season: haSupports(st, HA_FAN_DIRECTION) ? { now: haFanSeason(st), summer: HA_FAN_SUMMER, winter: HA_FAN_WINTER } : null,
+  };
 }
 
 /** Scenes in name order. */
@@ -9684,10 +9773,17 @@ function haTilePower(id, st) {
     const cur = Number(st.attributes.percentage) || 0;
     if (isOn && cur) sub = `On · ${cur}%`;
     if (speeds) {
+      const names = haFanSpeedNames(speeds.length);
       extra = `<div class="ha-chips">${speeds.map((p, i) => {
-        const active = isOn && Math.abs(cur - p) < 100 / speeds.length / 2;
-        return `<button class="ha-chip${active ? ' active' : ''}" data-act="fan" data-pct="${p}">${i + 1}</button>`;
+        const active = isOn && haFanSpeedOf(cur, speeds.length) === i + 1;
+        return `<button class="ha-chip${active ? ' active' : ''}" data-act="fan" data-pct="${p}">${names[i]}</button>`;
       }).join('')}</div>`;
+    }
+    // Summer or winter, for a fan that can reverse. Set whether it's on or off.
+    const season = haFanSeason(st);
+    if (haSupports(st, HA_FAN_DIRECTION)) {
+      extra += `<div class="ha-chips">${[['summer', 'Summer', HA_FAN_SUMMER], ['winter', 'Winter', HA_FAN_WINTER]].map(([key, label, dir]) =>
+        `<button class="ha-chip${season === key ? ' active' : ''}" data-act="fandir" data-dir="${dir}" aria-pressed="${season === key}">${label}</button>`).join('')}</div>`;
     }
   }
   return `<button class="ha-tile-main" data-act="toggle" aria-pressed="${isOn}">${haTileHead(id, sub)}</button>${extra}`;
@@ -9938,6 +10034,13 @@ function haViewAction(act, id, el) {
     }
     case 'fan':
       haViewCall(id, 'fan', 'set_percentage', { percentage: Number(el.dataset.pct) });
+      break;
+    case 'fanoff':
+    case 'fanon':
+      haViewCall(id, 'fan', act === 'fanoff' ? 'turn_off' : 'turn_on');
+      break;
+    case 'fandir':
+      if (['forward', 'reverse'].includes(el.dataset.dir) && haSupports(st, HA_FAN_DIRECTION)) haViewCall(id, 'fan', 'set_direction', { direction: el.dataset.dir });
       break;
     case 'tint':
       if (_haTintOpen.has(id)) _haTintOpen.delete(id); else _haTintOpen.add(id);
