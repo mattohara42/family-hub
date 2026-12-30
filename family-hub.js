@@ -8689,7 +8689,6 @@ const HA_SAFETY_CLASSES = ['smoke', 'carbon_monoxide', 'gas', 'safety', 'moistur
 const HA_APPLIANCE_PLATFORMS = ['lg_thinq'];   // integrations whose devices get one strip chip each
 const HA_TILE_MIN_H = 190;  // a slot (one full room tile, or two compact ones) shorter or narrower than these can't be read: the grid scrolls instead
 const HA_TILE_MIN_W = 220;
-const HA_TILE_SCENES = 3;   // modes (HA scenes) shown on a room tile; the rest are in its sheet
 const HA_SCENE_RECENT_MS = 12 * 3600000;   // a scene set within this long shows as the room's current mode
 const HA_LOOSE_ROOM = '__loose';   // the tile for devices with no room yet
 const HA_REG_MAX_AGE_MS = 10 * 60000;          // re-read areas this often while the view is open
@@ -8985,6 +8984,7 @@ function haRoomPlan(ids, reg, states) {
     const d = haEntityDomain(id);
     const a = reg.areaOf[id];
     if (d === 'scene') { if (a) (scenes[a] || (scenes[a] = [])).push(id); return; }
+    if (d === 'input_boolean') return;   // house modes (Away Mode) live in Settings → Look & Feel
     if (!HA_ROOM_DOMAINS.includes(d)) return;
     if (a) (byArea[a] || (byArea[a] = [])).push(id); else loose.push(id);
   });
@@ -9336,6 +9336,7 @@ function renderHaView() {
     body.innerHTML = parts.join('');
     haFitRooms();
     hvFitLightPills(document.getElementById('haRoomGrid'));
+    hvFitScenes(document.getElementById('haRoomGrid'));
   } else {
     _haPlan = null;
     body.classList.remove('is-compact');
@@ -9447,14 +9448,15 @@ function haRoomTile(room) {
     : `${room.ids.length} device${room.ids.length === 1 ? '' : 's'}`;
   const scenes = haSortScenes(room.scenes);
   const recent = haRecentScene(scenes);
-  // A room whose only lights are its ceiling fans' lights shows no light
-  // buttons: the power button does the same. Its fans show as chips in their
-  // place. A room with other lights keeps its light buttons, and its fans stay
-  // in its sheet: a wall panel tile has no height to spare for another row.
+  // The power button is a room's on and off, and every light is in its sheet,
+  // so a tile shows a button only for each light outside the room's light
+  // groups (a closet light beside an overhead group), and none in a room with
+  // no group (haExtraLights()). The "No room yet" tile keeps them all: its
+  // lights belong to no room, so its power button isn't any room's on and off. A room's fans show as chips in the bottom row when it
+  // has no light buttons: a wall panel tile has no height for another row.
+  const pills = loose ? lights : haExtraLights(lights);
   const roomFans = loose ? [] : haTileFans(room.ids);
-  const fanLights = haFanLights(room.ids, haReg);
-  const hidePills = roomFans.length > 0 && lights.length > 0 && lights.every(id => fanLights.has(id));
-  const fans = hidePills ? roomFans : [];
+  const fans = pills.length ? [] : roomFans;
   return hvRoomTileHtml({
     id: room.id,
     name: room.name,
@@ -9465,15 +9467,15 @@ function haRoomTile(room) {
     onFrac: lights.length ? on / lights.length : null,
     sum: sum + (othersOn ? ` · ${othersOn} more on` : ''),
     meta: [room.temp, room.humid].filter(Boolean).join(' · '),
-    scenes: scenes.slice(0, HA_TILE_SCENES).map(id => ({ id, label: haShortName(haEntityName(id), room.name), active: id === recent })),
-    moreScenes: Math.max(0, scenes.length - HA_TILE_SCENES),
+    // Every scene: hvFitScenes() hides the ones that don't fit behind a "+N" that opens the room.
+    scenes: scenes.map(id => ({ id, label: haShortName(haEntityName(id), room.name), active: id === recent })),
     lights: lights.map(id => {
       const st = haAll[id];
       const isOn = st.state === 'on';
       return { id, label: loose ? haEntityName(id) : haShortName(haEntityName(id), room.name), on: isOn, rgb: (isOn && haLightColor(st)) || null };
     }),
     fans: fans.map(id => haFanTileRow(id, room.name, fans.length > 1)),
-    hidePills,
+    pills,
     loose,
     compact: !fans.length && haRoomSize(room, lights) === 'compact',
     offline: !lights.length && offline > 0,
@@ -9491,15 +9493,17 @@ function haTileFans(ids) {
 }
 
 /**
- * The lights in a room that belong to one of its fans: on the fan's own device,
- * or with the fan's name after the domain (light.den_fan for fan.den_fan).
+ * The lights that get their own button on a room tile: in a room with a light
+ * group, each light that no group runs (a group lists its lights in
+ * entity_id). A room with no light group gets none: its power button turns
+ * every light on and off.
  */
-function haFanLights(ids, reg) {
-  const fans = (ids || []).filter(id => haEntityDomain(id) === 'fan');
-  const devs = new Set(fans.map(id => reg && reg.deviceOf[id]).filter(Boolean));
-  const names = new Set(fans.map(id => id.slice(4)));
-  return new Set((ids || []).filter(id => haEntityDomain(id) === 'light'
-    && ((reg && reg.deviceOf[id] && devs.has(reg.deviceOf[id])) || names.has(id.slice(6)))));
+function haExtraLights(ids) {
+  const groupOf = id => { const m = haAll[id] && haAll[id].attributes && haAll[id].attributes.entity_id; return Array.isArray(m) && m.length ? m : null; };
+  const groups = ids.filter(id => groupOf(id));
+  if (!groups.length) return [];
+  const inGroup = new Set(groups.flatMap(groupOf));
+  return ids.filter(id => !groupOf(id) && !inGroup.has(id));
 }
 
 /** One fan's chip row for a room tile (hvRoomTileHtml's fans). */
@@ -10326,7 +10330,7 @@ function setupHaView() {
   body.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.ha-rtile')) { e.preventDefault(); openHaSheet({ kind: 'room', id: e.target.dataset.area }); }
   });
-  window.addEventListener('resize', () => { if (haViewOpen && _haPlan) { haFitRooms(); hvFitLightPills(document.getElementById('haRoomGrid')); } });
+  window.addEventListener('resize', () => { if (haViewOpen && _haPlan) { haFitRooms(); hvFitLightPills(document.getElementById('haRoomGrid')); hvFitScenes(document.getElementById('haRoomGrid')); } });
   body.addEventListener('pointerdown', e => { if (e.target.matches('.ha-range')) _haSliding = true; });
   window.addEventListener('pointerup', () => { if (_haSliding) { _haSliding = false; } });
   body.addEventListener('change', e => {
@@ -16101,8 +16105,88 @@ function handleSettingsGearClick() {
   }
 }
 
+// ── House modes (Settings → Look & Feel) ──
+// Home Assistant toggle helpers (input_boolean), like Away Mode and School
+// Break, which automations watch. They're set now and then, so they sit beside
+// the Theme buttons and switch at once like them, not on the Home view.
+
+// A mode named for a lock, door, gate, garage, the alarm or security stays off
+// the list (the same fence as Home Remote's): an automation watching it could
+// unlock or open what the Home view never touches.
+const HA_MODE_FENCE = /(^|[^a-z])(un)?lock|(^|[^a-z])(dis)?arm(ed|ing)?([^a-z]|$)|alarm|garage|doors?([^a-z]|$)|gates?([^a-z]|$)|security/i;
+let _haModeStates = {};   // the house modes as read when Settings opened, updated after each switch
+
+/**
+ * The house modes to offer: every toggle helper Home Assistant has, minus ones
+ * hidden in the card or (once the Home view has read the registry) in Home
+ * Assistant, and minus fenced names.
+ */
+function haHouseModeIds(states) {
+  const hidden = new Set(haConfig.hidden || []);
+  return Object.keys(states).filter(id => {
+    if (haEntityDomain(id) !== 'input_boolean' || hidden.has(id) || (haReg && haReg.skip.has(id))) return false;
+    const name = (states[id].attributes && states[id].attributes.friendly_name) || '';
+    return !HA_MODE_FENCE.test(id.slice(14)) && !HA_MODE_FENCE.test(name);
+  });
+}
+
+/** Read the house modes fresh from Home Assistant and draw them. */
+async function renderHaHouseModes() {
+  const section = document.getElementById('haHouseModesSection');
+  if (!section) return;
+  if (!haConfig.baseUrl) { section.hidden = true; return; }
+  try {
+    const next = {};
+    (await haFetch('/api/states')).forEach(st => { if (st && haEntityDomain(st.entity_id) === 'input_boolean') next[st.entity_id] = st; });
+    _haModeStates = next;
+  } catch (e) { section.hidden = true; return; }
+  drawHaHouseModes();
+}
+
+function drawHaHouseModes() {
+  const section = document.getElementById('haHouseModesSection');
+  const box = document.getElementById('haHouseModes');
+  if (!section || !box) return;
+  const states = _haModeStates;
+  const name = id => (states[id].attributes && states[id].attributes.friendly_name) || id;
+  const ids = haHouseModeIds(states).sort((a, b) => name(a).localeCompare(name(b)));
+  section.hidden = !ids.length;
+  box.innerHTML = ids.map(id => {
+    const st = states[id], on = st.state === 'on', live = haIsLive(st);
+    return `<div class="toggle-row" style="margin-top:10px">
+      <label class="toggle-switch">
+        <input type="checkbox" data-eid="${esc(id)}" aria-label="${esc(name(id))}"${on ? ' checked' : ''}${live ? '' : ' disabled'} />
+        <span class="toggle-track"></span>
+      </label>
+      <div>
+        <div class="toggle-label">${esc(name(id))}</div>
+        <div class="toggle-sub">${live ? `${on ? 'On' : 'Off'}. Switches right away in Home Assistant, for the whole house.` : 'Not responding'}</div>
+      </div>
+    </div>`;
+  }).join('');
+  if (!box.dataset.bound) {
+    box.dataset.bound = '1';
+    box.addEventListener('change', async e => {
+      const input = e.target.closest('input[data-eid]');
+      if (!input || !haHouseModeIds(_haModeStates).includes(input.dataset.eid)) return;
+      const id = input.dataset.eid;
+      input.disabled = true;
+      try {
+        await haFetch(`/api/services/input_boolean/${input.checked ? 'turn_on' : 'turn_off'}`, { method: 'POST', body: JSON.stringify({ entity_id: id }) });
+        _haModeStates[id] = await haFetch('/api/states/' + encodeURIComponent(id));
+      } catch (err) {
+        showToast('⚠️ ' + err.message, 5000);
+      }
+      drawHaHouseModes();
+      const again = box.querySelector(`input[data-eid="${CSS.escape(id)}"]`);
+      if (again) again.focus();
+    });
+  }
+}
+
 function openSettings() {
   renderSettingsNav();
+  renderHaHouseModes();
   switchSettingsTab('look');   // active panel (shown on wide screens)
   settingsShowNav();           // narrow screens: start on the nav list
   const lmEl = document.getElementById('settingLayoutMode');

@@ -6606,6 +6606,7 @@ html.wall-display .week-day-num { width: 32px; height: 32px; }
 html.wall-display .ha-roomgrid:not(.is-tight) :is(.ha-lpill, .ha-lpill-more) { height: 44px; font-size: var(--text-md); padding-inline: 12px 14px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-scene { font-size: var(--text-md); padding: 8px 14px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-scenes { max-height: 46px; }
+html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile.no-pills .ha-rtile-scenes { max-height: 98px; min-height: 44px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-power { width: 60px; height: 60px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-power .ic { width: 28px; height: 28px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-icon { width: 52px; height: 52px; border-radius: 16px; }

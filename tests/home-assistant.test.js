@@ -137,13 +137,15 @@ function haFanSeason(st) {
   return dir === HA_FAN_SUMMER ? 'summer' : dir === HA_FAN_WINTER ? 'winter' : null;
 }
 
-function haFanLights(ids, reg) {
-  const fans = (ids || []).filter(id => haEntityDomain(id) === 'fan');
-  const devs = new Set(fans.map(id => reg && reg.deviceOf[id]).filter(Boolean));
-  const names = new Set(fans.map(id => id.slice(4)));
-  return new Set((ids || []).filter(id => haEntityDomain(id) === 'light'
-    && ((reg && reg.deviceOf[id] && devs.has(reg.deviceOf[id])) || names.has(id.slice(6)))));
+let haAll = {};
+function haExtraLights(ids) {
+  const groupOf = id => { const m = haAll[id] && haAll[id].attributes && haAll[id].attributes.entity_id; return Array.isArray(m) ? m : null; };
+  const groups = ids.filter(id => groupOf(id));
+  if (!groups.length) return [];
+  const inGroup = new Set(groups.flatMap(groupOf));
+  return ids.filter(id => !groupOf(id) && !inGroup.has(id));
 }
+
 
 function haLightDims(st) {
   const modes = st && st.attributes && st.attributes.supported_color_modes;
@@ -424,11 +426,15 @@ test('haFanSeason: summer or winter only for a fan that can reverse', () => {
   a.notEqual(HA_FAN_SUMMER, HA_FAN_WINTER);
 });
 
-test('haFanLights: a fan\'s lights by device or by name, not the room\'s other lights', () => {
-  const ids = ['fan.den_fan1', 'fan.den_fan2', 'light.den_fan1', 'light.den_lamp_on_fan2', 'light.den_floor_lamp'];
-  const reg = { deviceOf: { 'fan.den_fan2': 'd2', 'light.den_lamp_on_fan2': 'd2', 'light.den_floor_lamp': 'd9' } };
-  a.deepEqual([...haFanLights(ids, reg)].sort(), ['light.den_fan1', 'light.den_lamp_on_fan2']);
-  a.deepEqual([...haFanLights(['light.den_floor_lamp'], reg)], []);
+test('haExtraLights: only lights outside a room\'s groups, and none in a room with no group', () => {
+  haAll = {
+    'light.boys_overhead': { attributes: { entity_id: ['light.boys_bulb1', 'light.boys_bulb2'] } },
+    'light.boys_closet': { attributes: {} },
+    'light.kate1': { attributes: {} }, 'light.kate2': { attributes: {} },
+  };
+  a.deepEqual(haExtraLights(['light.boys_overhead', 'light.boys_closet']), ['light.boys_closet']);
+  a.deepEqual(haExtraLights(['light.boys_overhead']), []);
+  a.deepEqual(haExtraLights(['light.kate1', 'light.kate2']), []);
 });
 
 test('haLightDims: only lights that list a mode other than onoff', () => {
@@ -580,7 +586,7 @@ test("hvRoomTileHtml: fan chips and the season switch, in place of fan-only ligh
   const fan = { id: "fan.den_fans", name: "Ceiling <Fans>", named: false, live: true,
     chips: [{ label: "Off", act: "fanoff", active: false }, { label: "Low", act: "fan", pct: 33, active: false }, { label: "Medium", act: "fan", pct: 66, active: true }],
     season: { now: "winter", summer: "forward", winter: "reverse" } };
-  const html = hvRoomTileHtml({ ...base, fans: [fan], hidePills: true });
+  const html = hvRoomTileHtml({ ...base, fans: [fan], pills: [] });
   a.doesNotMatch(html, /ha-lpill"|class="ha-lpill /);
   a.match(html, /class="ha-rtile-power on"/);   // the power button stays
   a.match(html, /<div class="ha-rtile-fans"><div class="ha-rtile-fan" data-eid="fan.den_fans" role="group" aria-label="Ceiling &lt;Fans&gt;"><button class="ha-scene ha-fan-season"/);
@@ -589,14 +595,30 @@ test("hvRoomTileHtml: fan chips and the season switch, in place of fan-only ligh
   a.match(html, /data-act="fandir" data-dir="forward" aria-label="Ceiling &lt;Fans&gt; set for winter. Switch to summer"/);
   a.match(html, /#i-snowflake/);
   // With light buttons kept, the fan row sits above the bottom row, and an offline fan's chips are disabled.
-  const kept = hvRoomTileHtml({ ...base, fans: [{ ...fan, live: false, season: null }], hidePills: false });
+  const kept = hvRoomTileHtml({ ...base, fans: [{ ...fan, live: false, season: null }] });
   a.match(kept, /class="ha-lpill on"/);
   a.match(kept, /<\/div><div class="ha-rtile-fan"[^>]*>[\s\S]*<div class="ha-rtile-foot">/);
   a.match(kept, /aria-pressed="false" disabled>Off/);
   a.doesNotMatch(kept, /fandir/);
   // A fan group with its fans off reports no direction: both seasons show, each setting its own.
-  const both = hvRoomTileHtml({ ...base, fans: [{ ...fan, season: { now: null, summer: "forward", winter: "reverse" } }], hidePills: true });
+  const both = hvRoomTileHtml({ ...base, fans: [{ ...fan, season: { now: null, summer: "forward", winter: "reverse" } }], pills: [] });
   a.match(both, /data-dir="forward" aria-label="Set Ceiling &lt;Fans&gt; for summer"[\s\S]*data-dir="reverse" aria-label="Set Ceiling &lt;Fans&gt; for winter"/);
+});
+
+test("hvRoomTileHtml: every scene, a hidden +N for the fit, and buttons only for the chosen lights", () => {
+  const scenes = ['Christmas', 'Flamingo', 'Halloween', 'Morning', 'Night', 'Rainbow', 'Unicorn', "Valentine's", 'Very Pink'].map(l => ({ id: 'scene.k_' + l.length, label: l, active: false }));
+  const lights = [1, 2, 3].map(i => ({ id: 'light.k' + i, label: 'Kate' + i, on: true }));
+  const kate = hvRoomTileHtml({ id: 'kates_room', name: "Kate's Room", icon: 'bed', color: '#7A4FA0', anyOn: true, onFrac: 1, sum: '3 of 3 lights on', scenes, lights, pills: [] });
+  a.equal((kate.match(/class="ha-scene( active)?" data-act="scene"/g) || []).length, 9);
+  a.match(kate, /<button class="ha-scene-more" data-act="room" data-area="kates_room" hidden>\+0<\/button>/);
+  a.doesNotMatch(kate, /ha-lpill"|class="ha-lpill /);
+  a.match(kate, /class="ha-rtile has-on no-pills"/);
+  a.match(kate, /ha-rtile-power on/);   // the power button stays
+  const boys = hvRoomTileHtml({ id: 'boys', name: "Boys' Room", icon: 'bed', color: '#2F6FA8', sum: 'Lights off', scenes: [],
+    lights: [{ id: 'light.overhead', label: 'Overhead', on: false }, { id: 'light.closet', label: 'Closet Light', on: false }], pills: ['light.closet'] });
+  a.match(boys, /data-eid="light.closet"/);
+  a.doesNotMatch(boys, /data-eid="light.overhead"/);
+  a.doesNotMatch(boys, /no-pills/);
 });
 
 test("home-view.css uses theme tokens, not literal colors", () => {
