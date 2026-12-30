@@ -183,9 +183,12 @@ function hvInstallIcons(doc) {
  *                         season is { now: 'summer' | 'winter' | null, summer,
  *                         winter } (the directions), or null for a fan that
  *                         can't reverse; with now null both seasons show
- *   hidePills             leave the light buttons out (every light is a fan's,
- *                         and the power button does the same); the fan chips
- *                         take their place in the bottom row
+ *   pills                 the ids of the lights that get a button (default:
+ *                         every light). With none, the power button is the
+ *                         room's on and off, the fan chips take the light
+ *                         buttons' place in the bottom row, and the scenes get
+ *                         two rows; hvFitScenes() puts what doesn't fit
+ *                         behind a "+N" that opens the room
  * Taps are data-act attributes for the caller to handle: room (open it),
  * roomall (all lights, data-svc), toggle (one light, data-eid), scene, and on a
  * fan row (its data-eid) whatever each chip's act says, and fandir (data-dir).
@@ -195,7 +198,7 @@ function hvRoomTileHtml(t) {
     t.onFrac != null && `--room-on: ${Number(t.onFrac).toFixed(2)}`].filter(Boolean).join('; ');
   const scenes = (t.scenes || []).length ? `<div class="ha-rtile-scenes">${t.scenes.map(s =>
     `<button class="ha-scene${s.active ? ' active' : ''}" data-act="scene" data-eid="${hvEsc(s.id)}">${hvEsc(s.label)}</button>`).join('')}${
-    t.moreScenes ? `<span class="ha-scene-more">+${t.moreScenes}</span>` : ''}</div>` : '';
+    `<button class="ha-scene-more" data-act="room" data-area="${hvEsc(t.id)}" hidden>+0</button>`}</div>` : '';
   const lights = t.lights || [];
   const seasonChips = f => {
     const s = f.season, off = f.live ? '' : ' disabled';
@@ -209,12 +212,14 @@ function hvRoomTileHtml(t) {
   const fanRows = (t.fans || []).map(f => `<div class="ha-rtile-fan" data-eid="${hvEsc(f.id)}" role="group" aria-label="${hvEsc(f.name)}">${
     f.named ? `<span class="ha-fan-name">${hvEsc(f.name)}</span>` : ''}${seasonChips(f)}${
     (f.chips || []).map(c => `<button class="ha-scene${c.active ? ' active' : ''}" data-act="${hvEsc(c.act)}"${c.pct != null ? ` data-pct="${Number(c.pct)}"` : ''} aria-pressed="${!!c.active}"${f.live ? '' : ' disabled'}>${hvEsc(c.label)}</button>`).join('')}</div>`).join('');
-  const pills = (t.hidePills ? [] : lights).map(l =>
+  const pillLights = t.pills ? lights.filter(l => t.pills.includes(l.id)) : lights;
+  const noPills = !pillLights.length;
+  const pills = pillLights.map(l =>
     `<button class="ha-lpill${l.on ? ' on' : ''}" data-act="toggle" data-eid="${hvEsc(l.id)}"${l.rgb ? ` style="--pill-dot: rgb(${l.rgb.join(' ')})"` : ''} aria-pressed="${!!l.on}"><span class="ha-lpill-label">${hvEsc(l.label)}</span></button>`).join('');
-  const lightRow = `<div class="ha-rtile-lights">${pills}${lights.length ? `<button class="ha-lpill-more" data-act="room" data-area="${hvEsc(t.id)}" hidden>+0</button>` : ''}</div>`;
+  const lightRow = `<div class="ha-rtile-lights">${pills}${pillLights.length ? `<button class="ha-lpill-more" data-act="room" data-area="${hvEsc(t.id)}" hidden>+0</button>` : ''}</div>`;
   const power = lights.length
     ? `<button class="ha-rtile-power${t.anyOn ? ' on' : ''}" data-act="roomall" data-svc="${t.anyOn ? 'turn_off' : 'turn_on'}" aria-label="${t.anyOn ? 'Turn off' : 'Turn on'} the lights in ${hvEsc(t.name)}">${hvIcon('lightbulb')}</button>` : '';
-  const cls = ['ha-rtile', t.anyOn && 'has-on', t.loose && 'is-loose', t.wide && 'is-wide', t.compact && 'is-compact', t.offline && 'is-offline'].filter(Boolean).join(' ');
+  const cls = ['ha-rtile', t.anyOn && 'has-on', t.loose && 'is-loose', t.wide && 'is-wide', t.compact && 'is-compact', t.offline && 'is-offline', noPills && 'no-pills'].filter(Boolean).join(' ');
   return `<div class="${cls}" data-area="${hvEsc(t.id)}" data-span="${t.wide ? 2 : 1}" data-size="${t.compact ? 'compact' : 'full'}" data-act="room" role="button" tabindex="0"${style ? ` style="${style}"` : ''}>
     <div class="ha-rtile-top">
       <span class="ha-rtile-icon">${hvIcon(t.icon || 'lamp-ceiling')}</span>
@@ -227,9 +232,9 @@ function hvRoomTileHtml(t) {
       </span>
       ${t.compact ? power : ''}
     </div>
-    ${t.compact ? '' : `${scenes}${t.hidePills && fanRows ? '' : fanRows}
+    ${t.compact ? '' : `${scenes}${noPills ? '' : fanRows}
     <div class="ha-rtile-foot">
-      ${t.hidePills && fanRows ? `<div class="ha-rtile-fans">${fanRows}</div>` : lightRow}
+      ${noPills ? (fanRows ? `<div class="ha-rtile-fans">${fanRows}</div>` : '<div class="ha-rtile-lights"></div>') : lightRow}
       ${power}
     </div>`}
   </div>`;
@@ -299,9 +304,37 @@ function hvFitLightPills(root) {
   });
 }
 
+/**
+ * Fit each tile's scenes into their row: hide the ones that spill out of it,
+ * from the end, and show the "+N" button (it opens the room's sheet, which has
+ * them all). Needs layout, so call it after drawing, as hvFitLightPills().
+ */
+function hvFitScenes(root) {
+  (root || document).querySelectorAll('.ha-rtile-scenes').forEach(box => {
+    const chips = [...box.querySelectorAll('.ha-scene')];
+    const more = box.querySelector('.ha-scene-more');
+    chips.forEach(c => { c.hidden = false; });
+    if (more) more.hidden = true;
+    if (!box.clientHeight) return;
+    const over = () => {
+      if (box.scrollHeight > box.clientHeight + 1) return true;
+      const bottom = box.getBoundingClientRect().bottom;
+      return [...box.children].some(el => !el.hidden && el.getBoundingClientRect().bottom > bottom + 1);
+    };
+    if (!over()) return;
+    let hidden = 0;
+    if (more) more.hidden = false;
+    for (let i = chips.length - 1; i >= 0 && over(); i--) {
+      chips[i].hidden = true;
+      hidden++;
+      if (more) more.textContent = `+${hidden}`;
+    }
+  });
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
-    hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills,
+    hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes,
   };
 }

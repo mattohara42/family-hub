@@ -337,6 +337,9 @@ html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent
 .ha-fan-season { display: inline-flex; align-items: center; gap: 5px; }
 .ha-fan-season .ic { width: 15px; height: 15px; }
 .ha-scene-more { align-self: center; color: var(--muted); font-size: var(--text-sm); }
+button.ha-scene-more { background: none; border: 0; padding: 4px 6px; font: inherit; font-size: var(--text-sm); cursor: pointer; touch-action: manipulation; }
+/* A room with no light buttons gives its scenes a second row. */
+.ha-rtile.no-pills .ha-rtile-scenes { max-height: 82px; }
 .ha-rtile.has-on .ha-scene-more { color: inherit; }
 .ha-rtile-power {
   flex: 0 0 auto;
