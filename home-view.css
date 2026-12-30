@@ -339,7 +339,10 @@ html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent
 .ha-scene-more { align-self: center; color: var(--muted); font-size: var(--text-sm); }
 button.ha-scene-more { background: none; border: 0; padding: 4px 6px; font: inherit; font-size: var(--text-sm); cursor: pointer; touch-action: manipulation; }
 /* A room with no light buttons gives its scenes a second row. */
-.ha-rtile.no-pills .ha-rtile-scenes { max-height: 82px; }
+/* The scenes give way first on a short tile, so the power button below them
+   always shows; hvFitScenes() then measures the smaller row. */
+.ha-rtile.no-pills .ha-rtile-scenes { max-height: 82px; flex: 0 1 auto; min-height: 36px; }
+.ha-rtile.no-pills .ha-rtile-foot { flex: 0 0 auto; }
 .ha-rtile.has-on .ha-scene-more { color: inherit; }
 .ha-rtile-power {
   flex: 0 0 auto;

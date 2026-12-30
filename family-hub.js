@@ -9451,8 +9451,8 @@ function haRoomTile(room) {
   // The power button is a room's on and off, and every light is in its sheet,
   // so a tile shows a button only for each light outside the room's light
   // groups (a closet light beside an overhead group), and none in a room with
-  // no group (haExtraLights()). The "No room yet" tile has no power button, so
-  // it keeps them all. A room's fans show as chips in the bottom row when it
+  // no group (haExtraLights()). The "No room yet" tile keeps them all: its
+  // lights belong to no room, so its power button isn't any room's on and off. A room's fans show as chips in the bottom row when it
   // has no light buttons: a wall panel tile has no height for another row.
   const pills = loose ? lights : haExtraLights(lights);
   const roomFans = loose ? [] : haTileFans(room.ids);
@@ -9499,7 +9499,7 @@ function haTileFans(ids) {
  * every light on and off.
  */
 function haExtraLights(ids) {
-  const groupOf = id => { const m = haAll[id] && haAll[id].attributes && haAll[id].attributes.entity_id; return Array.isArray(m) ? m : null; };
+  const groupOf = id => { const m = haAll[id] && haAll[id].attributes && haAll[id].attributes.entity_id; return Array.isArray(m) && m.length ? m : null; };
   const groups = ids.filter(id => groupOf(id));
   if (!groups.length) return [];
   const inGroup = new Set(groups.flatMap(groupOf));
@@ -16110,27 +16110,45 @@ function handleSettingsGearClick() {
 // Break, which automations watch. They're set now and then, so they sit beside
 // the Theme buttons and switch at once like them, not on the Home view.
 
-/** The house modes to offer: every toggle helper Home Assistant has, minus ones hidden there or in the card. */
+// A mode named for a lock, door, gate, garage, the alarm or security stays off
+// the list (the same fence as Home Remote's): an automation watching it could
+// unlock or open what the Home view never touches.
+const HA_MODE_FENCE = /(^|[^a-z])(un)?lock|(^|[^a-z])(dis)?arm(ed|ing)?([^a-z]|$)|alarm|garage|doors?([^a-z]|$)|gates?([^a-z]|$)|security/i;
+let _haModeStates = {};   // the house modes as read when Settings opened, updated after each switch
+
+/**
+ * The house modes to offer: every toggle helper Home Assistant has, minus ones
+ * hidden in the card or (once the Home view has read the registry) in Home
+ * Assistant, and minus fenced names.
+ */
 function haHouseModeIds(states) {
   const hidden = new Set(haConfig.hidden || []);
-  return Object.keys(states).filter(id => haEntityDomain(id) === 'input_boolean'
-    && !(haReg && haReg.skip.has(id)) && !hidden.has(id));
+  return Object.keys(states).filter(id => {
+    if (haEntityDomain(id) !== 'input_boolean' || hidden.has(id) || (haReg && haReg.skip.has(id))) return false;
+    const name = (states[id].attributes && states[id].attributes.friendly_name) || '';
+    return !HA_MODE_FENCE.test(id.slice(14)) && !HA_MODE_FENCE.test(name);
+  });
 }
 
+/** Read the house modes fresh from Home Assistant and draw them. */
 async function renderHaHouseModes() {
+  const section = document.getElementById('haHouseModesSection');
+  if (!section) return;
+  if (!haConfig.baseUrl) { section.hidden = true; return; }
+  try {
+    const next = {};
+    (await haFetch('/api/states')).forEach(st => { if (st && haEntityDomain(st.entity_id) === 'input_boolean') next[st.entity_id] = st; });
+    _haModeStates = next;
+  } catch (e) { section.hidden = true; return; }
+  drawHaHouseModes();
+}
+
+function drawHaHouseModes() {
   const section = document.getElementById('haHouseModesSection');
   const box = document.getElementById('haHouseModes');
   if (!section || !box) return;
-  if (!haConfig.baseUrl) { section.hidden = true; return; }
-  let states = haAll;
-  if (!haHouseModeIds(states).length) {
-    // The Home view hasn't loaded yet: read Home Assistant's states once.
-    try {
-      states = {};
-      (await haFetch('/api/states')).forEach(st => { if (st && haEntityDomain(st.entity_id) === 'input_boolean') states[st.entity_id] = st; });
-    } catch (e) { section.hidden = true; return; }
-  }
-  const name = id => (states[id].attributes && states[id].attributes.friendly_name) || haEntityName(id);
+  const states = _haModeStates;
+  const name = id => (states[id].attributes && states[id].attributes.friendly_name) || id;
   const ids = haHouseModeIds(states).sort((a, b) => name(a).localeCompare(name(b)));
   section.hidden = !ids.length;
   box.innerHTML = ids.map(id => {
@@ -16150,18 +16168,18 @@ async function renderHaHouseModes() {
     box.dataset.bound = '1';
     box.addEventListener('change', async e => {
       const input = e.target.closest('input[data-eid]');
-      if (!input || haEntityDomain(input.dataset.eid) !== 'input_boolean') return;
+      if (!input || !haHouseModeIds(_haModeStates).includes(input.dataset.eid)) return;
       const id = input.dataset.eid;
       input.disabled = true;
       try {
         await haFetch(`/api/services/input_boolean/${input.checked ? 'turn_on' : 'turn_off'}`, { method: 'POST', body: JSON.stringify({ entity_id: id }) });
-        const st = await haFetch('/api/states/' + encodeURIComponent(id));
-        haAll[id] = st;
+        _haModeStates[id] = await haFetch('/api/states/' + encodeURIComponent(id));
       } catch (err) {
-        input.checked = !input.checked;
         showToast('⚠️ ' + err.message, 5000);
       }
-      renderHaHouseModes();
+      drawHaHouseModes();
+      const again = box.querySelector(`input[data-eid="${CSS.escape(id)}"]`);
+      if (again) again.focus();
     });
   }
 }
