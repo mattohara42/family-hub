@@ -100,13 +100,44 @@ function haStepSetpoint(value, dir, st) {
   return Math.round(next * 10) / 10;   // keep 0.5 steps free of float noise
 }
 
+// fan supported_features bits (FanEntityFeature)
+const HA_FAN_SPEED = 1, HA_FAN_DIRECTION = 4;
+// Which way a ceiling fan turns in summer, as Home Assistant names it. Most
+// ceiling fans call the summer way (counterclockwise from below, pushing air
+// down) forward. If a fan does it the other way round, change this one word.
+const HA_FAN_SUMMER = 'forward';
+const HA_FAN_WINTER = HA_FAN_SUMMER === 'forward' ? 'reverse' : 'forward';
+
+function haSupports(st, bit) {
+  const f = Number(st && st.attributes && st.attributes.supported_features) || 0;
+  return (f & bit) === bit;
+}
+
 function haFanSpeeds(st) {
   const a = (st && st.attributes) || {};
   const step = Number(a.percentage_step);
-  if (!step || step <= 0 || step >= 100) return null;
-  const n = Math.round(100 / step);
-  if (n < 2 || n > 6) return null;
-  return Array.from({ length: n }, (_, i) => Math.round((i + 1) * 100 / n));
+  const steps = step > 0 && step < 100 ? Math.round(100 / step) : 0;
+  const n = steps >= 2 && steps <= 6 ? steps : haSupports(st, HA_FAN_SPEED) ? 3 : 0;
+  if (!n) return null;
+  return Array.from({ length: n }, (_, i) => Math.floor((i + 1) * 100 / n));
+}
+
+function haFanSpeedNames(n) {
+  return n === 3 ? ['Low', 'Medium', 'High'] : Array.from({ length: n }, (_, i) => String(i + 1));
+}
+
+function haFanSeason(st) {
+  if (!haSupports(st, HA_FAN_DIRECTION)) return null;
+  const dir = st.attributes.direction;
+  return dir === HA_FAN_SUMMER ? 'summer' : dir === HA_FAN_WINTER ? 'winter' : null;
+}
+
+function haFanLights(ids, reg) {
+  const fans = (ids || []).filter(id => haEntityDomain(id) === 'fan');
+  const devs = new Set(fans.map(id => reg && reg.deviceOf[id]).filter(Boolean));
+  const names = new Set(fans.map(id => id.slice(4)));
+  return new Set((ids || []).filter(id => haEntityDomain(id) === 'light'
+    && ((reg && reg.deviceOf[id] && devs.has(reg.deviceOf[id])) || names.has(id.slice(6)))));
 }
 
 function haLightDims(st) {
@@ -356,11 +387,37 @@ test('haStepSetpoint follows the thermostat step and stays inside its limits', (
   a.equal(haStepSetpoint(69, 1, { attributes: {} }), 70);   // no step given: 1
 });
 
-test('haFanSpeeds: buttons only for 2 to 6 steps', () => {
-  a.deepEqual(haFanSpeeds({ attributes: { percentage_step: 33.333333 } }), [33, 67, 100]);
-  a.deepEqual(haFanSpeeds({ attributes: { percentage_step: 16.666666 } }), [17, 33, 50, 67, 83, 100]);
+test('haFanSpeeds: a button per step for 2 to 6 steps, rounded down as Home Assistant does', () => {
+  a.deepEqual(haFanSpeeds({ attributes: { percentage_step: 33.333333 } }), [33, 66, 100]);
+  a.deepEqual(haFanSpeeds({ attributes: { percentage_step: 16.666666 } }), [16, 33, 50, 66, 83, 100]);
   a.equal(haFanSpeeds({ attributes: { percentage_step: 1 } }), null);
   a.equal(haFanSpeeds({ attributes: {} }), null);
+  // Home Assistant reads 66 as the middle of three speeds and 67 as the top one.
+  const speedOf = (pct, n) => { for (let i = 1; i <= n; i++) if (pct <= Math.floor(i * 100 / n)) return i; return n; };
+  a.deepEqual(haFanSpeeds({ attributes: { percentage_step: 33.333333 } }).map(p => speedOf(p, 3)), [1, 2, 3]);
+});
+
+test('haFanSpeeds: a fan that takes any percentage, like a fan group, gets Low, Medium and High', () => {
+  const group = { attributes: { percentage_step: 1, supported_features: 53 } };
+  a.deepEqual(haFanSpeeds(group), [33, 66, 100]);
+  a.deepEqual(haFanSpeedNames(3), ['Low', 'Medium', 'High']);
+  a.deepEqual(haFanSpeedNames(4), ['1', '2', '3', '4']);
+  a.equal(haFanSpeeds({ attributes: { supported_features: 48 } }), null);   // on and off only
+});
+
+test('haFanSeason: summer or winter only for a fan that can reverse', () => {
+  a.equal(haFanSeason({ attributes: { supported_features: 53, direction: HA_FAN_SUMMER } }), 'summer');
+  a.equal(haFanSeason({ attributes: { supported_features: 53, direction: HA_FAN_WINTER } }), 'winter');
+  a.equal(haFanSeason({ attributes: { supported_features: 49, direction: 'forward' } }), null);
+  a.equal(haFanSeason({ attributes: { supported_features: 53, direction: 'up' } }), null);
+  a.notEqual(HA_FAN_SUMMER, HA_FAN_WINTER);
+});
+
+test('haFanLights: a fan\'s lights by device or by name, not the room\'s other lights', () => {
+  const ids = ['fan.den_fan1', 'fan.den_fan2', 'light.den_fan1', 'light.den_lamp_on_fan2', 'light.den_floor_lamp'];
+  const reg = { deviceOf: { 'fan.den_fan2': 'd2', 'light.den_lamp_on_fan2': 'd2', 'light.den_floor_lamp': 'd9' } };
+  a.deepEqual([...haFanLights(ids, reg)].sort(), ['light.den_fan1', 'light.den_lamp_on_fan2']);
+  a.deepEqual([...haFanLights(['light.den_floor_lamp'], reg)], []);
 });
 
 test('haLightDims: only lights that list a mode other than onoff', () => {
@@ -504,6 +561,28 @@ test("hvRoomTileHtml: color, light buttons and escaping", () => {
   a.match(html, /class="ha-scene active"/);
   a.match(html, /#i-utensils/);
   a.equal(hvInkOn("#F5E663"), "#1f2328");
+});
+
+test("hvRoomTileHtml: fan chips and the season switch, in place of fan-only light buttons", () => {
+  const base = { id: "den", name: "Den", icon: "tv", color: "#8E4A7B", anyOn: true, onFrac: 1, sum: "2 of 2 lights on",
+    scenes: [{ id: "scene.d", label: "Movie", active: false }], lights: [{ id: "light.den_fan1", label: "Fan 1 Light", on: true }] };
+  const fan = { id: "fan.den_fans", name: "Ceiling <Fans>", named: false, live: true,
+    chips: [{ label: "Off", act: "fanoff", active: false }, { label: "Low", act: "fan", pct: 33, active: false }, { label: "Medium", act: "fan", pct: 66, active: true }],
+    season: { now: "winter", dir: "forward" } };
+  const html = hvRoomTileHtml({ ...base, fans: [fan], hidePills: true });
+  a.doesNotMatch(html, /ha-lpill"|class="ha-lpill /);
+  a.match(html, /class="ha-rtile-power on"/);   // the power button stays
+  a.match(html, /<div class="ha-rtile-fans"><div class="ha-rtile-fan" data-eid="fan.den_fans"/);
+  a.match(html, /class="ha-scene active" data-act="fan" data-pct="66" aria-pressed="true">Medium</);
+  a.match(html, /data-act="fanoff"/);
+  a.match(html, /data-act="fandir" data-dir="forward" aria-label="Ceiling &lt;Fans&gt; set for winter. Switch to summer"/);
+  a.match(html, /#i-snowflake/);
+  // With light buttons kept, the fan row sits above the bottom row, and an offline fan's chips are disabled.
+  const kept = hvRoomTileHtml({ ...base, fans: [{ ...fan, live: false, season: null }], hidePills: false });
+  a.match(kept, /class="ha-lpill on"/);
+  a.match(kept, /<\/div><div class="ha-rtile-fan"[^>]*>[\s\S]*<div class="ha-rtile-foot">/);
+  a.match(kept, /aria-pressed="false" disabled>Off/);
+  a.doesNotMatch(kept, /fandir/);
 });
 
 test("home-view.css uses theme tokens, not literal colors", () => {
