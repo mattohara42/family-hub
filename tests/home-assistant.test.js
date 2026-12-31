@@ -761,9 +761,16 @@ test("hvSolarDetail: totals and each inverter for the solar sheet", () => {
     inverters: [{ name: 'Inverter 10', watts: null }, { name: 'Inverter 9', watts: 1175 }] });
   a.equal(d.now, 'Producing 2.4 kW now');
   a.deepEqual(d.totals, [{ label: 'Today', value: '6.4 kWh' }, { label: 'Lifetime', value: '18,235 kWh' }, { label: 'Best output so far', value: '5.2 kW' }]);
-  a.deepEqual(d.inverters, [{ name: 'Inverter 9', value: '1.2 kW' }, { name: 'Inverter 10', value: 'Offline' }]);
+  a.deepEqual(d.inverters, [{ name: 'Inverter 9', full: 'Inverter 9', value: '1.2 kW' }, { name: 'Inverter 10', full: 'Inverter 10', value: 'Offline' }]);
+  a.deepEqual(d.stats.map(x => [x.label, x.num, x.unit]), [['Today', '6.4', 'kWh'], ['Lifetime', '18,235', 'kWh'], ['Best output', '5.2', 'kW']]);
   a.equal(hvSolarDetail({ watts: 0, todayKwh: 3, live: true }).now, 'Not producing now');
-  a.deepEqual(hvSolarDetail({ watts: 0, todayKwh: 3, live: true, inverters: [{ name: 'Inverter 1', watts: null }] }).inverters, [{ name: 'Inverter 1', value: 'No reading' }]);
+  a.deepEqual(hvSolarDetail({ watts: 0, todayKwh: 3, live: true, inverters: [{ name: 'Inverter 1', watts: null }] }).inverters, [{ name: 'Inverter 1', full: 'Inverter 1', value: 'No reading' }]);
+  // A long serial reads as its last four digits; the full name stays for a tooltip.
+  a.deepEqual(hvSolarDetail({ watts: 5, todayKwh: 3, live: true, inverters: [{ name: 'Inverter 123456789012', watts: 5 }] }).inverters[0],
+    { name: 'Inverter …9012', full: 'Inverter 123456789012', value: '5 W' });
+  // Two serials that end the same keep more digits, so their short names still differ.
+  a.deepEqual(hvSolarDetail({ watts: 5, todayKwh: 3, live: true, inverters: [{ name: 'Inverter 111111119012', watts: 5 }, { name: 'Inverter 222222229012', watts: 5 }] }).inverters.map(r => r.name),
+    ['Inverter …119012', 'Inverter …229012']);
   a.equal(hvSolarDetail({ watts: null, todayKwh: 3, live: true }).now, '');
   a.equal(hvSolarDetail({ watts: null, todayKwh: null, live: false }).now, 'Offline');
 });
@@ -869,6 +876,41 @@ test("hvSolarTrend: every chart from daily rows, beside a year earlier, with mis
   a.equal(hvSolarVs(5, 0, 'x'), '');
 });
 
+test("solar headline numbers: a big total, a day's worth, and a chip each for last year and the average", () => {
+  const { hvSolarTrend, hvSolarChartHtml, hvSolarChip, hvSolarStatsHtml, hvSolarSplit } = require('../home-view.js');
+  const now = new Date(2026, 11, 31, 9, 0);
+  const rows = [];
+  for (let d = new Date(2024, 11, 1); d <= now; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    if (d.getFullYear() === 2025 && d.getMonth() === 0 && d.getDate() >= 5 && d.getDate() <= 10) continue;
+    rows.push({ start: d.getTime(), change: d.getFullYear() - 2023 });
+  }
+  const day = hvSolarTrend('day', rows, now);
+  a.deepEqual(day.stats, [{ label: 'Last 30 days', num: '90.0', unit: 'kWh', sub: '3.0 kWh a day', chips: [
+    { tone: 'up', text: '▲ 50% vs last year', title: 'The same days a year earlier' },
+    { tone: 'up', text: '▲ 51% vs average', title: 'The average for these days since 2024' }], fine: '' }]);
+  a.deepEqual(hvSolarTrend('month', rows, now).stats.map(x => x.label), ['Dec 2026 so far', 'Nov 2026']);
+  const year = hvSolarTrend('year', rows, now);
+  a.equal(year.stats[0].chips[0].title, 'Counting the 358 days both years have');
+  a.equal(year.stats[0].fine, 'Against last year, over the 358 days both years have');   // a touch screen shows no tooltip
+  a.equal(day.stats[0].fine, '');
+  a.ok(hvSolarChartHtml(year).includes('<span class="ha-solar-stat-fine">Against last year, over the 358 days'));
+  // Years: each bar's total on top, and under its year why it's short.
+  a.deepEqual(year.bars.map(b => b.sub), ['', '6 days missing', 'so far']);
+  a.equal(year.values, true);
+  a.equal(year.avgLabel, 'A typical year (since 2024)');
+  const html = hvSolarChartHtml(year);
+  a.ok(html.includes('ha-solar-chart has-values') && html.includes('<span class="ha-solar-val">1,095</span>') && html.includes('6 days missing'));
+  a.ok(html.includes('class="ha-solar-stats" role="group" aria-label="2026 so far'));   // the note stays for a screen reader
+  a.equal(day.values, false);
+  a.deepEqual(hvSolarChip(100, 100, 'x'), { tone: 'same', text: 'Same as x', title: '' });
+  a.deepEqual(hvSolarChip(96, 100, 'x').text, '▼ 4% vs x');
+  a.equal(hvSolarChip(5, 0, 'x'), null);
+  a.deepEqual(hvSolarSplit('3.4 kW'), { num: '3.4', unit: 'kW' });
+  a.deepEqual(hvSolarSplit('Offline'), { num: 'Offline', unit: '' });
+  const evil = hvSolarStatsHtml([{ label: '<b>', num: '<i>', unit: '', sub: '', fine: '<u>', chips: [{ tone: 'up"><x', text: '<s>', title: '"' }] }], '"><q $&');
+  a.ok(!/<b>|<i>|<s>|<x|<u>|<q/.test(evil));
+});
+
 test("hvSolarRoofParse and hvSolarRoofHtml: a checked layout, each panel filled by its output", () => {
   const { hvSolarRoofParse, hvSolarRoofModel, hvSolarRoofHtml } = require('../home-view.js');
   const layout = hvSolarRoofParse(JSON.stringify({ groups: [{ name: ' Over the garage ', panels: [
@@ -914,9 +956,15 @@ test("hvSolarSky: a fixed picture for the weather, and the Now tab's words", () 
   a.ok(cls(hvSolarSky('', null, true)).includes('sky-sun'));   // no weather entity: the panels producing means day
   a.deepEqual(hvSolarSky('<b>', true, true).word, '');          // a condition off the list draws a plain sky
   a.ok(!hvSkySvg(hvSolarSky('<b>', true, true)).includes('<b>'));
-  a.deepEqual(hvSolarNowText({ watts: 758, todayKwh: 9.94, live: true, word: 'Partly cloudy' }), { big: '758 W', word: false, sub: 'Partly cloudy · 9.9 kWh today' });
-  a.deepEqual(hvSolarNowText({ watts: 0, todayKwh: 12, live: true, word: 'Clear' }), { big: 'Not producing', word: true, sub: 'Clear · 12.0 kWh today' });
+  a.deepEqual(hvSolarNowText({ watts: 758, todayKwh: 9.94, live: true, word: 'Partly cloudy' }), { big: '758 W', word: false, sub: 'Partly cloudy' });
+  a.deepEqual(hvSolarNowText({ watts: 0, todayKwh: 12, live: true, word: 'Clear' }), { big: 'Not producing', word: true, sub: 'Clear' });
   a.equal(hvSolarNowText({ watts: null, todayKwh: null, live: false, word: '' }).big, 'Offline');
+  // The backdrop: a warm day, a grey day or night.
+  a.deepEqual(['sunny', 'cloudy', 'rainy', 'clear-night'].map(c => hvSolarSky(c, c !== 'clear-night', true).tone), ['day', 'grey', 'grey', 'night']);
+  a.equal(hvSolarSky('partlycloudy', false, false).tone, 'night');
+  const { hvSolarNowHtml } = require('../home-view.js');
+  const lead = hvSolarNowHtml(hvSolarSky('sunny', true, true), hvSolarNowText({ watts: 758, todayKwh: 9.94, live: true, word: 'Sunny' }));
+  a.ok(lead.includes('ha-solar-skybox is-day') && lead.includes('758<span class="ha-solar-now-unit">W</span>') && lead.includes('sky-glow'));
 });
 
 test("solar sheet tabs: Now first, then each trend", () => {
