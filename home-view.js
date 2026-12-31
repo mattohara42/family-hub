@@ -377,6 +377,128 @@ function hvSolarDetail({ watts, todayKwh, lifetimeKwh, peakW, live, inverters })
   return { now, totals, inverters: rows };
 }
 
+// ── Solar trends ──
+
+// The solar sheet's charts: what the panels made by day, week, month and
+// year, from Home Assistant's long-term statistics (its live connection's
+// recorder/statistics_during_period, types ['change']) for the ECU's energy
+// sensor. Years are summed from months, since Home Assistant has no yearly
+// period. Each app asks for the rows; these only lay them out.
+const HV_SOLAR_PERIODS = [
+  { key: 'day', label: 'Days', ha: 'day', bars: 14 },
+  { key: 'week', label: 'Weeks', ha: 'week', bars: 12 },
+  { key: 'month', label: 'Months', ha: 'month', bars: 12 },
+  { key: 'year', label: 'Years', ha: 'month', bars: 0 },   // every year with data
+];
+const HV_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function hvSolarKey(d, period) {
+  const p2 = n => String(n).padStart(2, '0');
+  if (period === 'year') return String(d.getFullYear());
+  if (period === 'month') return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`;
+  if (period === 'week') d = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));   // its Monday
+  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
+}
+
+/**
+ * Where a chart starts, as a local Date, and the Home Assistant period to
+ * ask for. Weeks start on Monday, as Home Assistant's do. Months reach back
+ * a year further than they show, for last year's bars; years reach back to 2000.
+ */
+function hvSolarWindow(period, now = new Date()) {
+  const p = HV_SOLAR_PERIODS.find(x => x.key === period) || HV_SOLAR_PERIODS[0];
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (p.key === 'day') d.setDate(d.getDate() - (p.bars - 1));
+  else if (p.key === 'week') d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * (p.bars - 1));
+  else if (p.key === 'month') { d.setDate(1); d.setMonth(d.getMonth() - (p.bars - 1) - 12); }
+  else return { start: new Date(2000, 0, 1), ha: p.ha };
+  return { start: d, ha: p.ha };
+}
+
+/**
+ * A chart from Home Assistant's rows ([{ start (ms or ISO time), change
+ * (kWh) }]) for one period: { bars: [{ label, title, kwh, prev }], max, note,
+ * yoy, empty }. A bucket with no row has kwh null and draws no bar. Months
+ * carry prev, the same month a year earlier, and yoy says the chart shows
+ * last year beside this one. The current day, week, month or year is still
+ * running, so the note calls it "so far".
+ */
+function hvSolarTrend(period, rows, now = new Date()) {
+  const p = HV_SOLAR_PERIODS.find(x => x.key === period) || HV_SOLAR_PERIODS[0];
+  const byKey = {};
+  (rows || []).forEach(r => {
+    const t = typeof r.start === 'number' ? r.start : Date.parse(r.start);
+    const v = Number(r.change);
+    if (!Number.isFinite(t) || !Number.isFinite(v)) return;
+    const k = hvSolarKey(new Date(t), p.key);
+    byKey[k] = (byKey[k] || 0) + Math.max(0, v);
+  });
+  const { start } = hvSolarWindow(p.key, now);
+  const bars = [];
+  if (p.key === 'year') {
+    const years = Object.keys(byKey).map(Number).sort((a, b) => a - b);
+    for (let y = years.length ? years[0] : now.getFullYear(); y <= now.getFullYear(); y++) {
+      bars.push({ label: String(y), title: String(y), kwh: byKey[String(y)] ?? null, prev: null });
+    }
+  } else {
+    const d = new Date(start);
+    if (p.key === 'month') d.setMonth(d.getMonth() + 12);   // the first shown month, after last year's
+    for (let i = 0; i < p.bars; i++) {
+      const k = hvSolarKey(d, p.key);
+      let label, title, prev = null;
+      if (p.key === 'month') {
+        label = HV_MONTHS[d.getMonth()];
+        title = `${label} ${d.getFullYear()}`;
+        prev = byKey[hvSolarKey(new Date(d.getFullYear() - 1, d.getMonth(), 1), 'month')] ?? null;
+      } else if (p.key === 'week') {
+        label = `${d.getMonth() + 1}/${d.getDate()}`;
+        title = `Week of ${HV_MONTHS[d.getMonth()]} ${d.getDate()}`;
+      } else {
+        label = String(d.getDate());
+        title = `${HV_MONTHS[d.getMonth()]} ${d.getDate()}`;
+      }
+      bars.push({ label, title, kwh: byKey[k] ?? null, prev });
+      if (p.key === 'day') d.setDate(d.getDate() + 1);
+      else if (p.key === 'week') d.setDate(d.getDate() + 7);
+      else d.setMonth(d.getMonth() + 1);
+    }
+  }
+  const vals = bars.flatMap(b => [b.kwh, b.prev]).filter(v => v != null);
+  const max = vals.length ? Math.max(...vals) : 0;
+  const empty = !bars.some(b => b.kwh != null);
+  const total = bars.reduce((t, b) => t + (b.kwh || 0), 0);
+  const last = bars[bars.length - 1];
+  let note;
+  if (empty) note = 'No history yet.';
+  else if (p.key === 'day') note = `Today so far: ${hvSolarEnergy(last.kwh || 0)}. Last 14 days: ${hvSolarEnergy(total)}.`;
+  else if (p.key === 'week') note = `This week so far: ${hvSolarEnergy(last.kwh || 0)}. Last 12 weeks: ${hvSolarEnergy(total)}.`;
+  else if (p.key === 'month') note = `${last.title} so far: ${hvSolarEnergy(last.kwh || 0)}.` + (last.prev != null ? ` ${HV_MONTHS[now.getMonth()]} ${now.getFullYear() - 1}: ${hvSolarEnergy(last.prev)}.` : '');
+  else {
+    const before = bars.length > 1 ? bars[bars.length - 2] : null;
+    note = `${last.label} so far: ${hvSolarEnergy(last.kwh || 0)}.` + (before && before.kwh != null ? ` ${before.label}: ${hvSolarEnergy(before.kwh)}.` : '');
+  }
+  return { bars, max, note, yoy: p.key === 'month' && bars.some(b => b.prev != null), empty };
+}
+
+/** A bar's heights, 0 to 1 (or null for no bar): { v, p } for this period and a year earlier. */
+function hvSolarHeights(trend, bar) {
+  const f = x => (x == null || !trend.max ? null : Math.max(0.02, x / trend.max));
+  return { v: f(bar.kwh), p: f(bar.prev) };
+}
+
+/** A chart as markup for home-view.css (Home Remote builds the same with h()). */
+function hvSolarChartHtml(trend) {
+  const cols = trend.bars.map(b => {
+    const { v, p } = hvSolarHeights(trend, b);
+    const tip = `${b.title}: ${b.kwh != null ? hvSolarEnergy(b.kwh) : 'no data'}${b.prev != null ? `, a year earlier ${hvSolarEnergy(b.prev)}` : ''}`;
+    return `<div class="ha-solar-col" title="${hvEsc(tip)}"><div class="ha-solar-bars">${
+      trend.yoy ? `<span class="ha-solar-prev"${p != null ? ` style="--v: ${p.toFixed(3)}"` : ''}></span>` : ''}<span class="ha-solar-bar"${v != null ? ` style="--v: ${v.toFixed(3)}"` : ''}></span></div><span class="ha-solar-x">${hvEsc(b.label)}</span></div>`;
+  }).join('');
+  const said = trend.bars.filter(b => b.kwh != null).map(b => `${b.title} ${hvSolarEnergy(b.kwh)}`).join(', ');
+  return `<p class="ha-solar-note">${hvEsc(trend.note)}</p>${trend.empty ? '' : `<div class="ha-solar-chart" role="img" aria-label="${hvEsc(said)}"><span class="ha-solar-max">${hvEsc(hvSolarEnergy(trend.max))}</span>${cols}</div>${
+    trend.yoy ? '<div class="ha-solar-legend"><span class="ha-solar-key">This year</span><span class="ha-solar-key is-prev">A year earlier</span></div>' : ''}`}`;
+}
+
 /**
  * The one rule every row of buttons on a room tile follows when the tile is
  * too small for it: hide buttons from the end until the rest fit, and show the
@@ -460,5 +582,6 @@ if (typeof module !== 'undefined' && module.exports) {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
     hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes, hvFitRow,
     HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
+    HV_SOLAR_PERIODS, hvSolarWindow, hvSolarTrend, hvSolarHeights, hvSolarChartHtml,
   };
 }

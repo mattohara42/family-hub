@@ -5023,7 +5023,7 @@ html:not(.touch-input) .ha-camtile:hover { border-color: var(--accent); }
 .ha-sheet-scenes .ha-scene { font-size: var(--text-md); padding: 10px 16px; }
 
 /* The solar sheet: totals and each inverter, as label and value rows */
-.ha-solar-sheet { max-width: 640px; }
+.ha-solar-sheet { max-width: 760px; }
 .ha-solar-group { margin: 0 0 6px; font-size: var(--text-sm); font-weight: var(--weight-semi); color: var(--muted); }
 .ha-solar-group:not(:first-child) { margin-top: 18px; }
 .ha-solar-rows { background: var(--card-bg); border: var(--card-border-width, 1px) solid var(--card-border); border-radius: var(--radius); }

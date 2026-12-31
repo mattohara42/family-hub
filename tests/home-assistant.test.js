@@ -817,3 +817,28 @@ test("hvFitRow: hides from the end behind +N, never a kept button", () => {
   a.deepEqual(run(mk(3), 1), { shown: [0], more: '+2' });   // the summer or winter switch stays
   a.deepEqual(run(mk(1), 0), { shown: [0], more: '' });     // a lone button is never swapped for "+1"
 });
+
+test("hvSolarTrend: days, weeks, months with a year earlier, and years summed from months", () => {
+  const { hvSolarTrend, hvSolarWindow, hvSolarChartHtml } = require('../home-view.js');
+  const now = new Date(2026, 11, 31, 9, 0);
+  const days = [27, 28, 29, 30, 31].map((d, i) => ({ start: new Date(2026, 11, d).getTime(), change: i }));
+  const day = hvSolarTrend('day', days, now);
+  a.equal(day.bars.length, 14);
+  a.deepEqual(day.bars.slice(-2), [{ label: '30', title: 'Dec 30', kwh: 3, prev: null }, { label: '31', title: 'Dec 31', kwh: 4, prev: null }]);
+  a.equal(day.bars[0].kwh, null);
+  a.equal(day.note, 'Today so far: 4.0 kWh. Last 14 days: 10.0 kWh.');
+  // Weeks start on Monday, and daily rows add up into their week.
+  a.deepEqual(hvSolarTrend('week', days, now).bars.slice(-2).map(b => [b.label, b.kwh]), [['12/21', 0], ['12/28', 10]]);
+  a.equal(hvSolarWindow('week', now).start.getDay(), 1);
+  const months = [];
+  for (let y = 2024; y <= 2026; y++) for (let m = 0; m < 12; m++) months.push({ start: new Date(y, m, 1).toISOString(), change: 100 * (y - 2023) + m });
+  const month = hvSolarTrend('month', months, now);
+  a.equal(month.yoy, true);
+  a.deepEqual(month.bars[11], { label: 'Dec', title: 'Dec 2026', kwh: 311, prev: 211 });
+  a.equal(month.note, 'Dec 2026 so far: 311 kWh. Dec 2025: 211 kWh.');
+  const year = hvSolarTrend('year', months, now);
+  a.deepEqual(year.bars.map(b => [b.label, b.kwh]), [['2024', 1266], ['2025', 2466], ['2026', 3666]]);
+  a.equal(hvSolarTrend('day', [], now).empty, true);
+  a.ok(hvSolarChartHtml(month).includes('class="ha-solar-prev" style="--v:'));
+  a.ok(!hvSolarChartHtml(hvSolarTrend('day', [], now)).includes('ha-solar-chart'));
+});
