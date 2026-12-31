@@ -330,6 +330,20 @@ function wsCommand(sock, msg) {
       return;
     }
     case 'camera/webrtc/candidate': return ok(null);
+    // Solar history: invented daily, weekly or monthly kWh, more in summer, for the solar sheet's charts.
+    case 'recorder/statistics_during_period': {
+      const step = { day: 86400000, week: 7 * 86400000, month: 30.44 * 86400000 }[msg.period];
+      const id = (msg.statistic_ids || [])[0];
+      if (!step || !id) return ok({});
+      const rows = [];
+      for (let t = Math.max(Date.parse(msg.start_time), Date.parse('2021-06-01')); t < Date.parse(msg.end_time); t += step) {
+        const d = new Date(t);
+        const start = msg.period === 'month' ? new Date(d.getFullYear(), d.getMonth(), 1).getTime() : t;
+        const sun = 0.55 + 0.45 * Math.sin((d.getMonth() - 2) / 12 * 2 * Math.PI);
+        rows.push({ start, end: start + step, change: Math.round(sun * 30 * (step / 86400000) * 10) / 10 });
+      }
+      return ok({ [id]: rows });
+    }
     case 'unsubscribe_events':
       subscribers.forEach(sub => { if (sub.sock === sock && sub.id === msg.subscription) subscribers.delete(sub); });
       console.log(`  unsubscribe_events ${msg.subscription}`);

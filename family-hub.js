@@ -9604,6 +9604,44 @@ function haSolarHtml(ids) {
   return hvHeroSolarHtml(hvSolarText({ watts: haNum(power), todayKwh: haNum(today), live }), live);
 }
 
+// The solar sheet's trend charts: Home Assistant's long-term statistics for
+// the ECU's energy sensor, read over the live connection when the sheet asks
+// and kept for a few minutes (home-view.js hvSolarTrend lays them out).
+const HA_SOLAR_STATS_MS = 10 * 60 * 1000;
+let _haSolarPeriod = 'day';
+let _haSolarStats = {};   // period → { at, rows, err, loading }
+
+async function haSolarLoad(period, statId) {
+  const c = _haSolarStats[period];
+  if (c && c.id === statId && (c.loading || Date.now() - c.at < HA_SOLAR_STATS_MS)) return;
+  _haSolarStats[period] = { ...(c && c.id === statId ? c : {}), id: statId, loading: true };
+  const w = hvSolarWindow(period);
+  try {
+    const res = await haLiveRequest({
+      type: 'recorder/statistics_during_period', start_time: w.start.toISOString(), end_time: new Date().toISOString(),
+      statistic_ids: [statId], period: w.ha, types: ['change'], units: { energy: 'kWh' },
+    });
+    _haSolarStats[period] = { id: statId, at: Date.now(), rows: (res && res[statId]) || [] };
+  } catch (e) {
+    // Try again in a minute rather than after the full wait.
+    _haSolarStats[period] = { id: statId, at: Date.now() - HA_SOLAR_STATS_MS + 60000, rows: c && c.rows, err: e.message };
+  }
+  if (_haSheet && _haSheet.kind === 'solar') renderHaSheet();
+}
+
+/** The trend part of the solar sheet: period chips, then the chart or why there isn't one. */
+function haSolarTrendHtml(statId) {
+  const tabs = `<div class="ha-solar-tabs" role="group" aria-label="Show by">${HV_SOLAR_PERIODS.map(p =>
+    `<button class="ha-scene${p.key === _haSolarPeriod ? ' active' : ''}" data-act="solarperiod" data-period="${p.key}" aria-pressed="${p.key === _haSolarPeriod}">${p.label}</button>`).join('')}</div>`;
+  if (!statId) return '';
+  haSolarLoad(_haSolarPeriod, statId);
+  const c = _haSolarStats[_haSolarPeriod] || {};
+  const body = c.rows ? hvSolarChartHtml(hvSolarTrend(_haSolarPeriod, c.rows))
+    : c.err ? `<p class="ha-view-hint">Couldn't read the history: ${esc(c.err)}</p>`
+    : '<p class="ha-view-hint">Loading the history…</p>';
+  return `<h4 class="ha-solar-group">What the panels made</h4>${tabs}${body}`;
+}
+
 /** The solar sheet: { now, html } for the line under its title and its body (home-view.js hvSolarDetail). */
 function haSolarSheet(ids) {
   const s = haSolarIds(ids);
@@ -9616,7 +9654,8 @@ function haSolarSheet(ids) {
   const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), lifetimeKwh: haNum(s.lifetime), peakW: haNum(s.peak), live, inverters });
   const rows = list => `<div class="ha-solar-rows">${list.map(r =>
     `<div class="ha-solar-row"><span class="ha-solar-label">${esc(r.label || r.name)}</span><span class="ha-solar-value">${esc(r.value)}</span></div>`).join('')}</div>`;
-  const html = (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
+  const html = haSolarTrendHtml(s.lifetime || s.today)
+    + (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
     + (d.inverters.length ? `<h4 class="ha-solar-group">Each inverter, now</h4>${rows(d.inverters)}` : '')
     + (!d.totals.length && !d.inverters.length ? '<p class="ha-view-hint">Home Assistant shares nothing more about the panels yet.</p>' : '');
   return { now: d.now, html };
@@ -10615,6 +10654,7 @@ function setupHaView() {
     if (act === 'list') { openHaSheet({ kind: 'list', list: el.dataset.list }); return; }
     if (act === 'sheet') { openHaSheet({ kind: 'entity', id: el.dataset.eid }); return; }
     if (act === 'solar') { openHaSheet({ kind: 'solar' }); return; }
+    if (act === 'solarperiod') { _haSolarPeriod = el.dataset.period; renderHaSheet(); return; }
     if (act === 'ring') { haRingPhone(el.dataset.eid); return; }
     if (act === 'scene') { haViewCall(el.dataset.eid, 'scene', 'turn_on'); return; }
     const tile = el.closest('[data-eid]');
