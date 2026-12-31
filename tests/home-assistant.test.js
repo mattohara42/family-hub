@@ -160,6 +160,7 @@ const HA_HOUSE_COVERS  = ['garage', 'gate'];   // cover device_class values that
 const HA_DOOR_CLASSES   = ['door', 'garage_door', 'opening'];   // binary_sensor classes shown as doors
 const HA_SAFETY_CLASSES = ['smoke', 'carbon_monoxide', 'gas', 'safety', 'moisture'];
 const HA_APPLIANCE_PLATFORMS = ['lg_thinq'];   // integrations whose devices get one strip chip each
+const HA_FIND_PHONE = /^script\.find_[a-z0-9_]{1,60}_phone$/;
 
 function haWsUrl(baseUrl) {
   return String(baseUrl || '').replace(/^http/i, 'ws').replace(/\/+$/, '') + '/api/websocket';
@@ -206,6 +207,7 @@ function haStatusKind(id, st, reg) {
   if (d === 'climate') return 'climate';
   if (d === 'camera') return 'camera';
   if (d === 'vacuum') return 'vacuum';
+  if (d === 'script') return HA_FIND_PHONE.test(id) ? 'phone' : '';
   if (d === 'lock') return 'door';
   if (d === 'cover' && HA_HOUSE_COVERS.includes(dc)) return 'door';
   if (d === 'binary_sensor') {
@@ -218,7 +220,7 @@ function haStatusKind(id, st, reg) {
 }
 
 function haRoomPlan(ids, reg, states) {
-  const status = { climate: [], camera: [], door: [], window: [], safety: [], appliance: [], vacuum: [] };
+  const status = { climate: [], camera: [], door: [], window: [], safety: [], appliance: [], vacuum: [], phone: [] };
   const loose = [];
   const byArea = {}, scenes = {};
   ids.forEach(id => {
@@ -506,6 +508,17 @@ test("haRoomPlan: a status strip by kind, rooms with their scenes in HA order un
   a.deepEqual(plan.floors[2].rooms[0].ids, ["cover.shade"]);
   a.deepEqual(plan.floors[2].rooms[1].ids, []);   // a room with only a scene still shows
   a.deepEqual(plan.loose, ["light.porch"]);
+});
+
+test("haRoomPlan: find_<someone>_phone scripts go to the strip, whatever their room; no other script shows", () => {
+  const reg = haBuildRegistry([{ area_id: "k", name: "Kitchen" }], [], [],
+    { entities: [{ ei: "light.k", ai: "k" }, { ei: "script.find_alexs_phone", ai: "k" }, { ei: "script.find_sams_phone" }, { ei: "script.unlock_everything", ai: "k" }] });
+  const states = { "light.k": { state: "on" }, "script.find_alexs_phone": { state: "off" }, "script.find_sams_phone": { state: "on" },
+    "script.unlock_everything": { state: "off" }, "script.find_phone": { state: "off" } };
+  const plan = haRoomPlan(Object.keys(states), reg, states);
+  a.deepEqual(plan.status.phone, ["script.find_alexs_phone", "script.find_sams_phone"]);
+  a.deepEqual(plan.floors[0].rooms[0].ids, ["light.k"]);
+  a.deepEqual(plan.loose, []);
 });
 
 test("haRoomPlan with no floors set: one unnamed group", () => {
