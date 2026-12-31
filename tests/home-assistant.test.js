@@ -818,27 +818,118 @@ test("hvFitRow: hides from the end behind +N, never a kept button", () => {
   a.deepEqual(run(mk(1), 0), { shown: [0], more: '' });     // a lone button is never swapped for "+1"
 });
 
-test("hvSolarTrend: days, weeks, months with a year earlier, and years summed from months", () => {
-  const { hvSolarTrend, hvSolarWindow, hvSolarChartHtml } = require('../home-view.js');
+test("hvSolarTrend: every chart from daily rows, beside a year earlier, with missing days marked", () => {
+  const { hvSolarTrend, hvSolarWindow, hvSolarChartHtml, hvSolarVs } = require('../home-view.js');
   const now = new Date(2026, 11, 31, 9, 0);
-  const days = [27, 28, 29, 30, 31].map((d, i) => ({ start: new Date(2026, 11, d).getTime(), change: i }));
-  const day = hvSolarTrend('day', days, now);
-  a.equal(day.bars.length, 14);
-  a.deepEqual(day.bars.slice(-2), [{ label: '30', title: 'Dec 30', kwh: 3, prev: null }, { label: '31', title: 'Dec 31', kwh: 4, prev: null }]);
-  a.equal(day.bars[0].kwh, null);
-  a.equal(day.note, 'Today so far: 4.0 kWh. Last 14 days: 10.0 kWh.');
-  // Weeks start on Monday, and daily rows add up into their week.
-  a.deepEqual(hvSolarTrend('week', days, now).bars.slice(-2).map(b => [b.label, b.kwh]), [['12/21', 0], ['12/28', 10]]);
-  a.equal(hvSolarWindow('week', now).start.getDay(), 1);
-  const months = [];
-  for (let y = 2024; y <= 2026; y++) for (let m = 0; m < 12; m++) months.push({ start: new Date(y, m, 1).toISOString(), change: 100 * (y - 2023) + m });
-  const month = hvSolarTrend('month', months, now);
-  a.equal(month.yoy, true);
-  a.deepEqual(month.bars[11], { label: 'Dec', title: 'Dec 2026', kwh: 311, prev: 211 });
-  a.equal(month.note, 'Dec 2026 so far: 311 kWh. Dec 2025: 211 kWh.');
-  const year = hvSolarTrend('year', months, now);
-  a.deepEqual(year.bars.map(b => [b.label, b.kwh]), [['2024', 1266], ['2025', 2466], ['2026', 3666]]);
+  // 1 kWh a day in Dec 2024, 2 in 2025, 3 in 2026; Jan 5 to 10, 2025 missing.
+  const rows = [];
+  for (let d = new Date(2024, 11, 1); d <= now; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)) {
+    if (d.getFullYear() === 2025 && d.getMonth() === 0 && d.getDate() >= 5 && d.getDate() <= 10) continue;
+    rows.push({ start: d.getTime(), change: d.getFullYear() - 2023 });
+  }
+  const day = hvSolarTrend('day', rows, now);
+  a.equal(day.bars.length, 30);
+  a.equal(day.dense, true);
+  a.deepEqual({ ...day.bars[29], avg: Math.round(day.bars[29].avg * 100) / 100 }, { label: '31', title: 'Dec 31', kwh: 3, prev: 2, avg: 1.99, short: 0, prevShort: 0 });
+  a.equal(day.avg, '2024');   // each month's mean day over every year
+  a.equal(day.bars[28].label, '');   // a label every fifth day, so 30 fit
+  // Finished days only: today isn't counted against last year's whole day.
+  a.equal(day.note, "Last 30 days: 90.0 kWh, 3.0 kWh a day. That's up 50% on the same days last year, and up 51% on the average since 2024.");
+  const week = hvSolarTrend('week', rows, now);
+  a.equal(week.bars.length, 12);
+  a.equal(week.bars[11].label, '12/28');   // weeks start on Monday
+  a.equal(week.bars[11].kwh, 12);
+  a.equal(week.yoy, true);
+  const month = hvSolarTrend('month', rows, now);
+  a.deepEqual([month.bars[11].kwh, month.bars[11].prev, Math.round(month.bars[11].avg)], [93, 62, 62]);
+  a.equal(month.bars[0].prevShort, 6);   // Jan 2025 is missing six days
+  a.equal(month.gaps, true);
+  a.equal(month.note, "Dec 2026 so far: 93.0 kWh, 3.0 kWh a day. That's up 50% on the same days of Dec 2025, and up 51% on the average since 2024. Nov 2026: 90.0 kWh, 3.0 kWh a day. That's up 50% on Nov 2025, and up 20% on the average since 2024.");
+  const year = hvSolarTrend('year', rows, now);
+  a.deepEqual(year.bars.map(b => [b.label, b.kwh, b.short]), [['2024', 31, 0], ['2025', 718, 6], ['2026', 1095, 0]]);
+  a.equal(year.note, "2026 so far: 1,095 kWh, 3.0 kWh a day. That's up 50% on the same days of 2025 (over the 358 days both years have), and up 22% on the average since 2024.");
+  // Early on the 1st, a new month or year has no finished day to compare yet.
+  const jan = [...rows, { start: new Date(2027, 0, 1, 6).getTime(), change: 0.2 }], n2 = new Date(2027, 0, 1, 8);
+  a.ok(hvSolarTrend('month', jan, n2).note.startsWith('Jan 2027 so far: 0.2 kWh. Dec 2026: 93.0 kWh'));
+  a.equal(hvSolarTrend('year', jan, n2).note, '2027 so far: 0.2 kWh.');
+  // A row's local day, where the service sends one, wins over its time.
+  a.equal(hvSolarTrend('day', [{ day: '2026-12-31', start: 0, change: 5 }], now).bars[29].kwh, 5);
+  // Under a year of history there's no average.
+  a.equal(hvSolarTrend('day', rows.slice(-100), now).avg, null);
+  const html = hvSolarChartHtml(month);
+  a.ok(html.includes('class="ha-solar-prev is-partial"') && html.includes('Missing days') && html.includes('6 days missing'));
+  a.ok(html.includes('class="ha-solar-avg" style="--a:') && html.includes('Average since 2024'));
+  a.ok(hvSolarChartHtml(day).includes('ha-solar-chart is-dense'));
   a.equal(hvSolarTrend('day', [], now).empty, true);
-  a.ok(hvSolarChartHtml(month).includes('class="ha-solar-prev" style="--v:'));
   a.ok(!hvSolarChartHtml(hvSolarTrend('day', [], now)).includes('ha-solar-chart'));
+  // Rows reach back a year before the first day shown, a week more for weeks.
+  a.deepEqual([hvSolarWindow('month', now).start, hvSolarWindow('month', now).ha], [new Date(2024, 11, 25), 'day']);
+  a.equal(hvSolarVs(100, 100, 'x'), 'about the same as x');
+  a.equal(hvSolarVs(90, 100, 'x'), 'down 10% on x');
+  a.equal(hvSolarVs(5, 0, 'x'), '');
+});
+
+test("hvSolarRoofParse and hvSolarRoofHtml: a checked layout, each panel filled by its output", () => {
+  const { hvSolarRoofParse, hvSolarRoofModel, hvSolarRoofHtml } = require('../home-view.js');
+  const layout = hvSolarRoofParse(JSON.stringify({ groups: [{ name: ' Over the garage ', panels: [
+    { x: 1, y: 0.5, id: 'sensor.inverter_1_power_ch_1' }, { x: 2, y: 1.5, id: 'sensor.inverter_1_power_ch_2' }, { x: 3, y: 1.26, id: 'sensor.inverter_2_power_ch_1' }] }] }));
+  a.equal(layout.panelW, 350);
+  a.equal(layout.groups[0].name, 'Over the garage');
+  a.equal(layout.groups[0].panels[2].y, 1.5);   // halves only
+  a.equal(hvSolarRoofParse(''), null);
+  a.throws(() => hvSolarRoofParse('{'), /valid JSON/);
+  a.throws(() => hvSolarRoofParse({ groups: [] }), /1 to 8/);
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'light.kitchen' }] }] }), /inverter channel/);
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }, { x: 1, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /already on another panel/);
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', panels: [{ x: -1, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /0 to 40/);
+  a.throws(() => hvSolarRoofParse({ panelW: 5, groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /panelW/);
+  const watts = { 'sensor.inverter_1_power_ch_1': 175, 'sensor.inverter_1_power_ch_2': 400.4 };
+  const model = hvSolarRoofModel(layout, id => watts[id] ?? null);
+  a.deepEqual(model.groups[0], { name: 'Over the garage', watts: 575, cols: 3, rows: 2, gx: null, gy: null,
+    panels: [{ x: 0, y: 0, watts: 175 }, { x: 1, y: 1, watts: 400 }, { x: 2, y: 1, watts: null }] });
+  const html = hvSolarRoofHtml(model);
+  a.ok(html.includes('--f: 0.500') && html.includes('--f: 1.000') && html.includes('is-off') && html.includes('575 W'));
+  // Placed sections share one drawing; a name runs only up to the next section on its right.
+  const { hvSolarRoofPlace } = require('../home-view.js');
+  const placed = hvSolarRoofParse({ groups: [
+    { name: 'Tall', x: 0, y: 0, panels: [0, 1, 2, 3, 4, 5].map(y => ({ x: 0, y, id: `sensor.a_power_ch_${y + 1}` })) },
+    { name: 'Wide', x: 4, y: 0, panels: [0, 1, 2, 3].map(x => ({ x, y: 0, id: `sensor.b_power_ch_${x + 1}` })) },
+    { name: 'Below', x: 4, y: 2, panels: [{ x: 0, y: 0, id: 'sensor.c_power_ch_1' }] }] });
+  const pm = hvSolarRoofModel(placed, () => 10);
+  a.deepEqual(hvSolarRoofPlace(pm), { w: 8, h: 6, lw: [3.75, 4, 4] });
+  a.equal(hvSolarRoofPlace(model), null);   // sections without x and y wrap
+  a.ok(hvSolarRoofHtml(pm).includes('class="ha-roof is-placed"') && hvSolarRoofHtml(pm).includes('--gx: 4; --gy: 2; --lw: 4'));
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', x: 0, y: 0, panels: [{ x: 0, y: 0, id: 'sensor.a_power_ch_1' }] }, { name: 'B', panels: [{ x: 0, y: 0, id: 'sensor.b_power_ch_1' }] }] }), /or none of them/);
+  const evil = hvSolarRoofModel(hvSolarRoofParse({ groups: [{ name: '<img src=x>', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }] }] }), () => 1);
+  a.ok(!hvSolarRoofHtml(evil).includes('<img'));
+});
+
+test("hvSolarSky: a fixed picture for the weather, and the Now tab's words", () => {
+  const { hvSolarSky, hvSkySvg, hvSolarNowText } = require('../home-view.js');
+  const pour = hvSolarSky('pouring', true, true);
+  a.equal(pour.word, 'Heavy rain');
+  a.ok(pour.shapes.some(([, at]) => at.class === 'sky-rain') && pour.shapes.some(([, at]) => at.class === 'sky-cloud is-back'));
+  const cls = sky => sky.shapes.map(([, at]) => at.class);
+  a.ok(cls(hvSolarSky('partlycloudy', false, false)).includes('sky-moon'));
+  a.ok(cls(hvSolarSky('', null, true)).includes('sky-sun'));   // no weather entity: the panels producing means day
+  a.deepEqual(hvSolarSky('<b>', true, true).word, '');          // a condition off the list draws a plain sky
+  a.ok(!hvSkySvg(hvSolarSky('<b>', true, true)).includes('<b>'));
+  a.deepEqual(hvSolarNowText({ watts: 758, todayKwh: 9.94, live: true, word: 'Partly cloudy' }), { big: '758 W', word: false, sub: 'Partly cloudy · 9.9 kWh today' });
+  a.deepEqual(hvSolarNowText({ watts: 0, todayKwh: 12, live: true, word: 'Clear' }), { big: 'Not producing', word: true, sub: 'Clear · 12.0 kWh today' });
+  a.equal(hvSolarNowText({ watts: null, todayKwh: null, live: false, word: '' }).big, 'Offline');
+});
+
+test("solar sheet tabs: Now first, then each trend", () => {
+  const { HV_SOLAR_VIEWS } = require('../home-view.js');
+  a.deepEqual(HV_SOLAR_VIEWS.map(v => v.label), ['Now', 'Days', 'Weeks', 'Months', 'Years']);
+});
+
+test("solar sheet: Now holds the totals and inverters, a trend tab only its chart", () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'family-hub.js'), 'utf8');
+  const body = src.slice(src.indexOf('function haSolarSheet('), src.indexOf('function haHeroHtml('));
+  const trend = body.slice(body.indexOf("_haSolarPeriod === 'now'"));
+  const after = trend.slice(trend.indexOf("return { now: '', html };") + 1);
+  a.ok(!after.includes('Each inverter') && !after.includes('Totals'));
+  a.ok(src.includes("if (act === 'solar') { _haSolarPeriod = 'now';"));
+  a.ok(body.includes("haSolarLoad('year', statId)") || src.includes("haSolarLoad('year', statId)"));
 });

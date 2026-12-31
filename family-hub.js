@@ -9610,7 +9610,7 @@ function haSolarHtml(ids) {
 // the ECU's energy sensor, read over the live connection when the sheet asks
 // and kept for a few minutes (home-view.js hvSolarTrend lays them out).
 const HA_SOLAR_STATS_MS = 10 * 60 * 1000;
-let _haSolarPeriod = 'day';
+let _haSolarPeriod = 'now';   // the sheet's tab: 'now' or a trend period
 let _haSolarStats = {};   // period → { id, at, rows, err, loading (when the read started) }
 
 async function haSolarLoad(period, statId) {
@@ -9636,36 +9636,75 @@ async function haSolarLoad(period, statId) {
   if (_haSheet && _haSheet.kind === 'solar') renderHaSheet();
 }
 
-/** The trend part of the solar sheet: period chips, then the chart or why there isn't one. */
-function haSolarTrendHtml(statId) {
+/** The solar sheet's tabs: Now, then Days, Weeks, Months and Years (with no history, just Now). */
+function haSolarTabsHtml(statId) {
   if (!statId) return '';
-  const tabs = `<div class="ha-solar-tabs" role="group" aria-label="Show by">${HV_SOLAR_PERIODS.map(p =>
+  return `<div class="ha-solar-tabs" role="group" aria-label="Show">${HV_SOLAR_VIEWS.map(p =>
     `<button class="ha-scene${p.key === _haSolarPeriod ? ' active' : ''}" data-act="solarperiod" data-period="${p.key}" aria-pressed="${p.key === _haSolarPeriod}">${p.label}</button>`).join('')}</div>`;
-  haSolarLoad(_haSolarPeriod, statId);
-  const c = _haSolarStats[_haSolarPeriod] || {};
-  const body = c.rows ? hvSolarChartHtml(hvSolarTrend(_haSolarPeriod, c.rows))
-    : c.err ? `<p class="ha-view-hint">Couldn't read the history: ${esc(c.err)}</p>`
-    : '<p class="ha-view-hint">Loading the history…</p>';
-  return `<h4 class="ha-solar-group">What the panels made</h4>${tabs}${body}`;
 }
 
-/** The solar sheet: { now, html } for the line under its title and its body (home-view.js hvSolarDetail). */
+/** A trend tab of the solar sheet: the chart or why there isn't one. */
+function haSolarTrendHtml(statId) {
+  // Every tab reads the whole daily history (the averages need all of it), so one read serves all four.
+  haSolarLoad('year', statId);
+  const c = _haSolarStats.year || {};
+  return c.rows ? hvSolarChartHtml(hvSolarTrend(_haSolarPeriod, c.rows))
+    : c.err ? `<p class="ha-view-hint">Couldn't read the history: ${esc(c.err)}</p>`
+    : '<p class="ha-view-hint">Loading the history…</p>';
+}
+
+/**
+ * The Now tab's lead: a picture of the sky from Home Assistant's weather
+ * entity (the first shown one) and its sun entity, with the power now, the
+ * weather and today's energy (home-view.js hvSolarSky, hvSolarNowText).
+ */
+function haSolarNowLead(ids, s, live) {
+  const weather = ids.filter(id => haEntityDomain(id) === 'weather' && haIsLive(haAll[id])).sort()[0];
+  const sun = ids.includes('sun.sun') && haAll['sun.sun'] ? haAll['sun.sun'].state : '';
+  const day = sun === 'above_horizon' ? true : sun === 'below_horizon' ? false : null;
+  const watts = haNum(s.power);
+  const sky = hvSolarSky(weather ? haAll[weather].state : '', day, live && watts > 0);
+  return hvSolarNowHtml(sky, hvSolarNowText({ watts, todayKwh: haNum(s.today), live, word: sky.word }));
+}
+
+/**
+ * The roof diagram, when Settings has a roof layout (haConfig.solarRoof, which
+ * says where each panel sits and which inverter channel runs it). A layout
+ * that no longer checks out draws nothing rather than a wrong roof.
+ */
+function haSolarRoofHtml() {
+  let layout = null;
+  try { layout = hvSolarRoofParse(haConfig.solarRoof); } catch { return ''; }
+  const hidden = haConfig.hidden || [];
+  return hvSolarRoofHtml(hvSolarRoofModel(layout, id => (hidden.includes(id) ? null : haNum(id))));
+}
+
+/**
+ * The solar sheet: { now, html } for the line under its title and its body
+ * (home-view.js hvSolarDetail). The Now tab has the totals and each inverter;
+ * the trend tabs have only their chart.
+ */
 function haSolarSheet(ids) {
   const s = haSolarIds(ids);
-  const inverters = s.inverters.map(inv => {
-    const vals = inv.channels.map(haNum).filter(v => v != null);
-    const name = (haReg && haReg.deviceName[inv.device]) || haEntityName(inv.channels[0]).replace(/\s*Power Ch \d+$/i, '');
-    return { name, watts: vals.length ? vals.reduce((x, y) => x + y, 0) : null };
-  });
+  const statId = s.lifetime || s.today;
   const live = [s.power, s.today].some(id => id && haIsLive(haAll[id]));
-  const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), lifetimeKwh: haNum(s.lifetime), peakW: haNum(s.peak), live, inverters });
-  const rows = list => `<div class="ha-solar-rows">${list.map(r =>
-    `<div class="ha-solar-row"><span class="ha-solar-label">${esc(r.label || r.name)}</span><span class="ha-solar-value">${esc(r.value)}</span></div>`).join('')}</div>`;
-  const html = haSolarTrendHtml(s.lifetime || s.today)
-    + (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
-    + (d.inverters.length ? `<h4 class="ha-solar-group">Each inverter, now</h4>${rows(d.inverters)}` : '')
-    + (!d.totals.length && !d.inverters.length ? '<p class="ha-view-hint">Home Assistant shares nothing more about the panels yet.</p>' : '');
-  return { now: d.now, html };
+  if (!statId || _haSolarPeriod === 'now') {
+    const inverters = s.inverters.map(inv => {
+      const vals = inv.channels.map(haNum).filter(v => v != null);
+      const name = (haReg && haReg.deviceName[inv.device]) || haEntityName(inv.channels[0]).replace(/\s*Power Ch \d+$/i, '');
+      return { name, watts: vals.length ? vals.reduce((x, y) => x + y, 0) : null };
+    });
+    const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), lifetimeKwh: haNum(s.lifetime), peakW: haNum(s.peak), live, inverters });
+    const rows = list => `<div class="ha-solar-rows">${list.map(r =>
+      `<div class="ha-solar-row"><span class="ha-solar-label">${esc(r.label || r.name)}</span><span class="ha-solar-value">${esc(r.value)}</span></div>`).join('')}</div>`;
+    const html = haSolarTabsHtml(statId) + haSolarNowLead(ids, s, live) + haSolarRoofHtml()
+      + (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
+      + (d.inverters.length ? `<h4 class="ha-solar-group">Each inverter, now</h4>${rows(d.inverters)}` : '')
+      + (!d.totals.length && !d.inverters.length ? '<p class="ha-view-hint">Home Assistant shares nothing more about the panels yet.</p>' : '');
+    return { now: '', html };   // the lead under the tabs says what the title's line would
+  }
+  const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), live, inverters: [] });
+  return { now: d.now, html: haSolarTabsHtml(statId) + haSolarTrendHtml(statId) };
 }
 
 function haHeroHtml(plan, rooms, byName, ids, opts = {}) {
@@ -10695,7 +10734,7 @@ function setupHaView() {
     if (act === 'room') { openHaSheet({ kind: 'room', id: el.dataset.area }); return; }
     if (act === 'list') { openHaSheet({ kind: 'list', list: el.dataset.list }); return; }
     if (act === 'sheet') { openHaSheet({ kind: 'entity', id: el.dataset.eid }); return; }
-    if (act === 'solar') { openHaSheet({ kind: 'solar' }); return; }
+    if (act === 'solar') { _haSolarPeriod = 'now'; openHaSheet({ kind: 'solar' }); return; }
     if (act === 'solarperiod') { _haSolarPeriod = el.dataset.period; renderHaSheet(); return; }
     if (act === 'ring') { haRingPhone(el.dataset.eid); return; }
     if (act === 'scene') { haViewCall(el.dataset.eid, 'scene', 'turn_on'); return; }
@@ -16703,6 +16742,8 @@ function openSettings() {
   renderEggFranchiseChips();
   document.getElementById('haBaseUrl').value    = haConfig.baseUrl || '';
   document.getElementById('haTokenInput').value = haToken;
+  const roofEl = document.getElementById('haSolarRoof');
+  if (roofEl) roofEl.value = haConfig.solarRoof ? JSON.stringify(haConfig.solarRoof, null, 2) : '';
   document.getElementById('haTestResult').textContent = '';
   document.getElementById('haTestResult').className   = 'ha-test';
   renderHaEntitySettings();
@@ -16870,6 +16911,15 @@ function saveSettings() {
     if (error) haUrlError = error;
     else if (url !== haConfig.baseUrl) { haConfig.baseUrl = url; haSaveConfig(); }
   }
+  // The solar roof layout: refused rather than saved when it doesn't check out, like the URL.
+  const roofEl = document.getElementById('haSolarRoof');
+  let haRoofError = '';
+  if (roofEl) {
+    try {
+      const layout = hvSolarRoofParse(roofEl.value);
+      if (JSON.stringify(layout) !== JSON.stringify(haConfig.solarRoof || null)) { haConfig.solarRoof = layout; haSaveConfig(); }
+    } catch (e) { haRoofError = e.message; }
+  }
   const haTokenEl = document.getElementById('haTokenInput');
   if (haTokenEl) {
     haToken = (haTokenEl.value || '').trim();
@@ -16879,6 +16929,7 @@ function saveSettings() {
   closeSettings();
   if (paletteChanged) refreshCalPalette();
   if (haUrlError) showToast('⚠️ Home Assistant URL not saved: ' + haUrlError, 6000);
+  if (haRoofError) showToast('⚠️ Solar roof layout not saved: ' + haRoofError, 6000);
   startHaPolling();
   injectLocalEvents();
   renderCurrentView();
