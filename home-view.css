@@ -444,3 +444,27 @@ button.ha-scene-more {
 .ha-solar-key { display: inline-flex; align-items: center; gap: 6px; }
 .ha-solar-key::before { content: ''; width: 10px; height: 10px; border-radius: calc(var(--radius) / 4); background: var(--accent2); }
 .ha-solar-key.is-prev::before { background: color-mix(in srgb, var(--muted) 75%, transparent); }
+/* A bar missing days (the reader was offline, or the history has a gap): striped, so it doesn't read as a poor day. */
+.ha-solar-bar.is-partial { background: repeating-linear-gradient(135deg, var(--accent2) 0 3px, color-mix(in srgb, var(--accent2) 35%, transparent) 3px 6px); }
+.ha-solar-prev.is-partial { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 75%, transparent) 0 3px, color-mix(in srgb, var(--muted) 25%, transparent) 3px 6px); }
+.ha-solar-key.is-partial::before { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 4px); }
+/* 30 days: last year's bar stands behind this year's, which is narrower, instead of beside it. */
+.ha-solar-chart.is-dense { gap: 2px; }
+.ha-solar-chart.is-dense .ha-solar-bars { position: relative; }
+.ha-solar-chart.is-dense .ha-solar-prev { position: absolute; left: 0; right: 0; bottom: 0; max-width: none; }
+.ha-solar-chart.is-dense .ha-solar-bar { position: relative; flex: 0 0 55%; }
+/* The Now tab's lead: the sky, the power now, the weather and today. */
+.ha-solar-now { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
+.ha-solar-sky { flex: 0 0 auto; width: 120px; height: 80px; }
+.ha-solar-now-text { min-width: 0; }
+.ha-solar-now-big { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+.ha-solar-now-sub { color: var(--muted); font-size: var(--text-md); }
+.sky-sun { fill: var(--accent2); }
+.sky-ray { stroke: var(--accent2); stroke-width: 3; stroke-linecap: round; }
+.sky-moon { fill: color-mix(in srgb, var(--text) 80%, transparent); }
+.sky-cloud { fill: color-mix(in srgb, var(--text) 24%, var(--modal-bg)); stroke: var(--line); stroke-width: 1; }
+.sky-cloud.is-back { fill: color-mix(in srgb, var(--text) 12%, var(--modal-bg)); }
+.sky-rain { stroke: var(--link); stroke-width: 2.5; stroke-linecap: round; }
+.sky-snow { fill: var(--text); }
+.sky-bolt { fill: var(--status-watch); }
+.sky-fog, .sky-wind { stroke: var(--muted); stroke-width: 3; stroke-linecap: round; }

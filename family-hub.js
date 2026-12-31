@@ -9653,6 +9653,20 @@ function haSolarTrendHtml(statId) {
 }
 
 /**
+ * The Now tab's lead: a picture of the sky from Home Assistant's weather
+ * entity (the first shown one) and its sun entity, with the power now, the
+ * weather and today's energy (home-view.js hvSolarSky, hvSolarNowText).
+ */
+function haSolarNowLead(ids, s, live) {
+  const weather = ids.filter(id => haEntityDomain(id) === 'weather' && haIsLive(haAll[id])).sort()[0];
+  const sun = ids.includes('sun.sun') && haAll['sun.sun'] ? haAll['sun.sun'].state : '';
+  const day = sun === 'above_horizon' ? true : sun === 'below_horizon' ? false : null;
+  const watts = haNum(s.power);
+  const sky = hvSolarSky(weather ? haAll[weather].state : '', day, live && watts > 0);
+  return hvSolarNowHtml(sky, hvSolarNowText({ watts, todayKwh: haNum(s.today), live, word: sky.word }));
+}
+
+/**
  * The solar sheet: { now, html } for the line under its title and its body
  * (home-view.js hvSolarDetail). The Now tab has the totals and each inverter;
  * the trend tabs have only their chart.
@@ -9670,7 +9684,7 @@ function haSolarSheet(ids) {
     const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), lifetimeKwh: haNum(s.lifetime), peakW: haNum(s.peak), live, inverters });
     const rows = list => `<div class="ha-solar-rows">${list.map(r =>
       `<div class="ha-solar-row"><span class="ha-solar-label">${esc(r.label || r.name)}</span><span class="ha-solar-value">${esc(r.value)}</span></div>`).join('')}</div>`;
-    const html = haSolarTabsHtml(statId)
+    const html = haSolarTabsHtml(statId) + haSolarNowLead(ids, s, live)
       + (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
       + (d.inverters.length ? `<h4 class="ha-solar-group">Each inverter, now</h4>${rows(d.inverters)}` : '')
       + (!d.totals.length && !d.inverters.length ? '<p class="ha-view-hint">Home Assistant shares nothing more about the panels yet.</p>' : '');
