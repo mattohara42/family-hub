@@ -282,17 +282,43 @@ function hvHeroClimateHtml(c) {
 // (kWh). APsystems' ECU Reader (HAEdwin's) names them "<ECU> Current Power"
 // and "<ECU> Today Energy", so their entity ids end as below.
 const HV_SOLAR_PLATFORMS = ['apsystems_ecu_reader'];
-const HV_SOLAR_POWER = /^sensor\.[a-z0-9_]+_current_power$/;
-const HV_SOLAR_TODAY = /^sensor\.[a-z0-9_]+_today_energy$/;
+const HV_SOLAR_SENSORS = {
+  power: /^sensor\.[a-z0-9_]+_current_power$/,
+  today: /^sensor\.[a-z0-9_]+_today_energy$/,
+  lifetime: /^sensor\.[a-z0-9_]+_lifetime_energy$/,
+  peak: /^sensor\.[a-z0-9_]+_lifetime_maximum_power$/,
+};
+const HV_SOLAR_CHANNEL = /^sensor\.[a-z0-9_]+_power_ch_\d+$/;   // one of an inverter's panels
 
 /**
- * The solar sensors among `ids`: { power, today }, each an entity id or ''.
- * `platformOf(id)` names an entity's integration (Home Assistant's entity
- * registry), so a light's power sensor never passes for the panels.
+ * The solar sensors among `ids`: { power, today, lifetime, peak }, each an
+ * entity id or '', and inverters: [{ device, channels }], one per inverter
+ * device with its channels' power sensor ids. `platformOf(id)` names an
+ * entity's integration (Home Assistant's entity registry), so a light's power
+ * sensor never passes for the panels. `deviceOf(id)` names its device.
  */
-function hvSolarIds(ids, platformOf) {
+function hvSolarIds(ids, platformOf, deviceOf = () => '') {
   const ours = (ids || []).filter(id => HV_SOLAR_PLATFORMS.includes(platformOf(id) || '')).sort();
-  return { power: ours.find(id => HV_SOLAR_POWER.test(id)) || '', today: ours.find(id => HV_SOLAR_TODAY.test(id)) || '' };
+  const out = { inverters: [] };
+  Object.entries(HV_SOLAR_SENSORS).forEach(([key, re]) => { out[key] = ours.find(id => re.test(id)) || ''; });
+  const byDevice = {};
+  ours.filter(id => HV_SOLAR_CHANNEL.test(id)).forEach(id => {
+    const dev = deviceOf(id) || id.replace(/_power_ch_\d+$/, '');
+    if (!byDevice[dev]) out.inverters.push(byDevice[dev] = { device: dev, channels: [] });
+    byDevice[dev].channels.push(id);
+  });
+  return out;
+}
+
+/** Watts as "640 W" or "2.4 kW". */
+function hvSolarPower(w) {
+  const r = Math.round(w);
+  return r >= 1000 ? (r / 1000).toFixed(1) + ' kW' : r + ' W';
+}
+
+/** Kilowatt hours as "6.4 kWh", or "18,234 kWh" from 100 up. */
+function hvSolarEnergy(kwh) {
+  return (kwh >= 99.95 ? Math.round(kwh).toLocaleString('en-US') : kwh.toFixed(1)) + ' kWh';
 }
 
 /**
@@ -317,15 +343,35 @@ function hvSolarText({ watts, todayKwh, live }) {
   return { producing: false, big: '0', unit: 'W', sub: ['Not producing now'] };
 }
 
-/** The solar card, from hvSolarText()'s answer and live. It's read-only: no tap. */
+/** The solar card, from hvSolarText()'s answer and live. A tap is data-act="solar" (the detail sheet). */
 function hvHeroSolarHtml(s, live = true) {
   const cls = ['ha-hero-card', 'ha-hero-solar', s.producing && 'has-on', !live && 'is-offline'].filter(Boolean).join(' ');
-  return `<div class="${cls}" role="group" aria-label="Solar">
+  return `<button class="${cls}" data-act="solar" aria-label="Solar. Show details">
       <span class="ha-hero-name">Solar</span>
       <span class="ha-hero-big">${hvEsc(s.big)}${s.unit ? `<span class="ha-hero-unit">${hvEsc(s.unit)}</span>` : ''}</span>
       <span class="ha-hero-sub">${(s.sub || []).map(hvEsc).join('<br>')}</span>
       <span class="ha-hero-icon">${hvIcon('sun-medium')}</span>
-    </div>`;
+    </button>`;
+}
+
+/**
+ * What the solar sheet says, from numbers (null when a sensor is missing or
+ * doesn't answer): { now (the line under its title), totals: [{ label, value }],
+ * inverters: [{ name, value }] }. `inverters` are [{ name, watts }], watts the
+ * sum of the channels that answer, or null when none do.
+ */
+function hvSolarDetail({ watts, todayKwh, lifetimeKwh, peakW, live, inverters }) {
+  const ok = v => v != null && Number.isFinite(v);
+  const t = hvSolarText({ watts, todayKwh, live });
+  const now = t.producing ? 'Producing ' + hvSolarPower(watts) + ' now' : !live ? 'Offline' : ok(watts) ? 'Not producing now' : '';
+  const totals = [
+    ok(todayKwh) && { label: 'Today', value: hvSolarEnergy(Math.max(0, todayKwh)) },
+    ok(lifetimeKwh) && { label: 'Lifetime', value: hvSolarEnergy(Math.max(0, lifetimeKwh)) },
+    ok(peakW) && { label: 'Best output so far', value: hvSolarPower(Math.max(0, peakW)) },
+  ].filter(Boolean);
+  const rows = (inverters || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name), 'en', { numeric: true }))
+    .map(i => ({ name: i.name, value: ok(i.watts) ? hvSolarPower(Math.max(0, i.watts)) : 'Offline' }));
+  return { now, totals, inverters: rows };
 }
 
 /**
@@ -389,6 +435,6 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
     hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes,
-    HV_SOLAR_PLATFORMS, hvSolarIds, hvSolarText, hvHeroSolarHtml,
+    HV_SOLAR_PLATFORMS, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
   };
 }

@@ -8707,7 +8707,7 @@ let _haAllOffTimer = null;
 let _haRoomCtx = '';
 let _haRoomColors = null;
 let _haPlan = null;     // the last room layout: { plan, rooms }, for the sheet and room actions
-let _haSheet = null;    // what the sheet shows: { kind: 'room', id } | { kind: 'list', list } | { kind: 'entity', id }
+let _haSheet = null;    // what the sheet shows: { kind: 'room', id } | { kind: 'list', list } | { kind: 'entity', id } | { kind: 'solar' }
 let _haCamAt = 0;       // when camera stills were last fetched
 let _haLists = {};      // strip groups a chip opens in the sheet (windows, smoke and CO, each appliance)
 let _haLiveNextId = 100;   // ids for haLiveSend(); 1-4 and 10 are the connect-time requests
@@ -9364,7 +9364,7 @@ function haLiveRelevant(id, st) {
   if (HA_ROOM_DOMAINS.includes(d) || d === 'scene' || d === 'camera') return true;
   if ((haConfig.entities || []).some(e => e.id === id)) return true;
   if (haStatusKind(id, st, haReg)) return true;
-  if (d === 'sensor' && Object.values(haSolarIds([id])).includes(id)) return true;   // the solar card
+  if (d === 'sensor' && haReg && HV_SOLAR_PLATFORMS.includes(haReg.platform[id])) return true;   // the solar card and sheet
   const dc = st && st.attributes && st.attributes.device_class;
   return d === 'sensor' && ['temperature', 'humidity'].includes(dc) && !!(haReg && haReg.areaOf[id]);
 }
@@ -9543,18 +9543,43 @@ function haRecentScene(ids) {
   return bestT && Date.now() - bestT < HA_SCENE_RECENT_MS ? best : '';
 }
 
-/** The house's solar sensors ({ power, today } ids, or '') among the ids the view shows. */
+/** The house's solar sensors among the ids the view shows (home-view.js hvSolarIds). */
 function haSolarIds(ids) {
-  return hvSolarIds((ids || Object.keys(haAll)).filter(id => !(haReg && haReg.skip.has(id))), id => (haReg && haReg.platform[id]) || '');
+  return hvSolarIds((ids || Object.keys(haAll)).filter(id => !(haReg && haReg.skip.has(id))),
+    id => (haReg && haReg.platform[id]) || '', id => (haReg && haReg.deviceOf[id]) || '');
+}
+
+/** A sensor's number, or null when it's missing, doesn't answer or isn't a number. */
+function haNum(id) {
+  const st = id && haAll[id];
+  const v = st && haIsLive(st) && String(st.state).trim() !== '' ? Number(st.state) : NaN;
+  return Number.isFinite(v) ? v : null;
 }
 
 /** The solar card, or '' when Home Assistant has no solar sensors (home-view.js hvSolarText). */
 function haSolarHtml(ids) {
   const { power, today } = haSolarIds(ids);
   if (!power && !today) return '';
-  const num = id => { const st = haAll[id]; const v = st && haIsLive(st) && String(st.state).trim() !== '' ? Number(st.state) : NaN; return Number.isFinite(v) ? v : null; };
   const live = [power, today].some(id => id && haIsLive(haAll[id]));
-  return hvHeroSolarHtml(hvSolarText({ watts: power ? num(power) : null, todayKwh: today ? num(today) : null, live }), live);
+  return hvHeroSolarHtml(hvSolarText({ watts: haNum(power), todayKwh: haNum(today), live }), live);
+}
+
+/** The solar sheet: { now, html } for the line under its title and its body (home-view.js hvSolarDetail). */
+function haSolarSheet(ids) {
+  const s = haSolarIds(ids);
+  const inverters = s.inverters.map(inv => {
+    const vals = inv.channels.map(haNum).filter(v => v != null);
+    const name = (haReg && haReg.deviceName[inv.device]) || haEntityName(inv.channels[0]).replace(/\s*Power Ch \d+$/i, '');
+    return { name, watts: vals.length ? vals.reduce((x, y) => x + y, 0) : null };
+  });
+  const live = [s.power, s.today].some(id => id && haIsLive(haAll[id]));
+  const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), lifetimeKwh: haNum(s.lifetime), peakW: haNum(s.peak), live, inverters });
+  const rows = list => `<div class="ha-solar-rows">${list.map(r =>
+    `<div class="ha-solar-row"><span class="ha-solar-label">${esc(r.label || r.name)}</span><span class="ha-solar-value">${esc(r.value)}</span></div>`).join('')}</div>`;
+  const html = (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
+    + (d.inverters.length ? `<h4 class="ha-solar-group">Each inverter, now</h4>${rows(d.inverters)}` : '')
+    + (!d.totals.length && !d.inverters.length ? '<p class="ha-view-hint">Home Assistant shares nothing more about the panels yet.</p>' : '');
+  return { now: d.now, html };
 }
 
 function haHeroHtml(plan, rooms, byName, ids) {
@@ -9635,7 +9660,7 @@ function haFitRooms() {
   }
 }
 
-// ── Sheet (a room, a strip group, or one device) ──
+// ── Sheet (a room, a strip group, one device, or the solar panels) ──
 
 function openHaSheet(sheet) {
   _haSheet = sheet;
@@ -9678,6 +9703,18 @@ function renderHaSheet() {
     if (room.id === HA_LOOSE_ROOM) scenesHtml = '<p class="ha-view-hint">Give these a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh.</p>';
     el.dataset.area = room.id;
     _haRoomCtx = room.id === HA_LOOSE_ROOM ? '' : room.name;
+  } else if (sh.kind === 'solar') {
+    const visible = Object.keys(haAll).filter(id => haViewEdit || !(haConfig.hidden || []).includes(id));
+    const ids = haSolarIds(visible);
+    if (!ids.power && !ids.today) { closeHaSheet(); return; }
+    const d = haSolarSheet(visible);
+    title.textContent = 'Solar';
+    meta.textContent = d.now;
+    tools.innerHTML = '';
+    el.dataset.area = '';
+    bodyEl.innerHTML = `<div class="ha-solar-sheet">${d.html}</div>`;
+    el.style.display = '';
+    return;
   } else if (sh.kind === 'list') {
     const list = _haLists[sh.list];
     if (!list) { closeHaSheet(); return; }
@@ -10324,6 +10361,7 @@ function setupHaView() {
     if (act === 'room') { openHaSheet({ kind: 'room', id: el.dataset.area }); return; }
     if (act === 'list') { openHaSheet({ kind: 'list', list: el.dataset.list }); return; }
     if (act === 'sheet') { openHaSheet({ kind: 'entity', id: el.dataset.eid }); return; }
+    if (act === 'solar') { openHaSheet({ kind: 'solar' }); return; }
     if (act === 'scene') { haViewCall(el.dataset.eid, 'scene', 'turn_on'); return; }
     const tile = el.closest('[data-eid]');
     if (tile) haViewAction(act, tile.dataset.eid, el);
