@@ -251,6 +251,45 @@ function hvChipHtml({ icon: ic, name, value, tone = '', act = '', eid = '', list
   </${tag}>`;
 }
 
+/**
+ * Who a find_<someone>_phone script rings, from its name in Home Assistant:
+ * "Find mommy's phone" reads "Mommy", "Find Sam’s phone" reads "Sam". The
+ * Find… chip's picker lists people by this name.
+ */
+function hvFindWho(name) {
+  const who = String(name || '').trim().replace(/^script\.find_(.+)_phone$/i, '$1').replace(/_/g, ' ')
+    .replace(/^find\s+/i, '').replace(/\s+(i?phone|mobile|cell)$/i, '').replace(/['’]s?$/i, '').trim();
+  return who ? who[0].toUpperCase() + who.slice(1) : 'Phone';
+}
+
+/**
+ * The one Find… chip for everyone's find-my-phone scripts. `people` is
+ * [{ name, live, ringing }]. The chip reads just "Find…" with a phone; its dot
+ * shows when a phone is ringing (or that none can be reached). A tap opens
+ * the picker either way.
+ */
+function hvFindChip(people) {
+  if (people.some(p => p.ringing)) return { value: '', tone: 'on' };
+  if (!people.some(p => p.live)) return { value: '', tone: 'warn' };
+  return { value: '', tone: '' };
+}
+
+/**
+ * An appliance chip's value: { word, left } ("Rinsing", "32 min left"). While
+ * it's running the time left says enough on its own (the chip's dot shows
+ * it's busy), so a narrow chip isn't cut to "Running · 13 mi…".
+ */
+function hvApplianceValue({ word, left }) {
+  if (left && hvApplianceBusy({ word, left })) return left;
+  return [word, left].filter(Boolean).join(' · ');
+}
+
+/** Is an appliance running? A picked cycle that hasn't started (Ready) reports its length too, so time left alone doesn't count. */
+function hvApplianceBusy({ word, left }) {
+  if (/^(ready|done|off|offline|standby|initial|end)$/i.test(word || '')) return false;
+  return !!left || /run|wash|dry|rins|spin|cook|heat/i.test(word || '');
+}
+
 /** The lights card: { on, lit, rooms }: lights on, rooms lit, rooms in all. */
 function hvHeroLightsHtml({ on, lit, rooms }) {
   return `<div class="ha-hero-card ha-hero-lights${on ? ' has-on' : ''}">
@@ -956,7 +995,7 @@ function hvFitScenes(root) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
-    hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes, hvFitRow,
+    hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvFindWho, hvFindChip, hvApplianceValue, hvApplianceBusy, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes, hvFitRow,
     HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
     HV_SOLAR_PERIODS, HV_SOLAR_VIEWS, hvSolarWindow, hvSolarTrend, hvSolarHeights, hvSolarChartHtml, hvSolarTip, hvSolarBarClass, hvSolarVs,
     HV_SKY_WORDS, HV_SKY_PARTS, hvSolarSky, hvSkySvg, hvSolarNowText, hvSolarNowHtml,

@@ -160,6 +160,9 @@ const HA_HOUSE_COVERS  = ['garage', 'gate'];   // cover device_class values that
 const HA_DOOR_CLASSES   = ['door', 'garage_door', 'opening'];   // binary_sensor classes shown as doors
 const HA_SAFETY_CLASSES = ['smoke', 'carbon_monoxide', 'gas', 'safety', 'moisture'];
 const HA_APPLIANCE_PLATFORMS = ['lg_thinq'];   // integrations whose devices get one strip chip each
+// LG ThinQ states that read oddly as they come: "initial" is a cycle picked
+// and waiting to start, "end" a finished one.
+const HA_APPLIANCE_WORDS = { power_off: 'Off', initial: 'Ready', end: 'Done' };
 const HA_FIND_PHONE = /^script\.find_[a-z0-9_]{1,60}_phone$/;
 
 function haWsUrl(baseUrl) {
@@ -270,7 +273,7 @@ function haApplianceChips(ids, reg, states) {
     const raw = st && st.state;
     const word = !raw || raw === 'unknown' ? ''
       : raw === 'unavailable' ? 'Offline'
-      : raw === 'power_off' ? 'Off'
+      : Object.hasOwn(HA_APPLIANCE_WORDS, raw) ? HA_APPLIANCE_WORDS[raw]
       : String(raw).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
     let left = '';
     const lt = leftId && states[leftId];
@@ -980,4 +983,43 @@ test("solar sheet: Now holds the totals and inverters, a trend tab only its char
   a.ok(!after.includes('Each inverter') && !after.includes('Totals'));
   a.ok(src.includes("if (act === 'solar') { _haSolarPeriod = 'now';"));
   a.ok(body.includes("haSolarLoad('year', statId)") || src.includes("haSolarLoad('year', statId)"));
+});
+
+// Find…: one chip for everyone's find-my-phone scripts (home-view.js)
+test("hvFindWho names the person a find-my-phone script rings", () => {
+  const { hvFindWho } = require('../home-view.js');
+  a.equal(hvFindWho("Find mommy's phone"), "Mommy");
+  a.equal(hvFindWho("Find Sam’s phone"), "Sam");
+  a.equal(hvFindWho("Find daddy's phone"), "Daddy");
+  a.equal(hvFindWho("Find Karen's iPhone"), "Karen");
+  a.equal(hvFindWho("Find James' phone"), "James");
+  a.equal(hvFindWho("script.find_alex_phone"), "Alex");   // no friendly name: the id's middle
+  a.equal(hvFindWho(""), "Phone");
+});
+
+test("hvFindChip reads just Find…, with a dot while a phone rings or none answers", () => {
+  const { hvFindChip } = require('../home-view.js');
+  const m = { name: "Mommy", live: true, ringing: false }, d = { name: "Daddy", live: true, ringing: false };
+  a.deepEqual(hvFindChip([d, m]), { value: "", tone: "" });
+  a.deepEqual(hvFindChip([d, { ...m, ringing: true }]), { value: "", tone: "on" });
+  a.deepEqual(hvFindChip([{ ...d, live: false }, m]), { value: "", tone: "" });
+  a.deepEqual(hvFindChip([{ ...d, live: false }]), { value: "", tone: "warn" });
+});
+
+test("hvApplianceValue: a running appliance shows only its time left", () => {
+  const { hvApplianceValue } = require('../home-view.js');
+  a.equal(hvApplianceValue({ word: "Running", left: "13 min left" }), "13 min left");
+  a.equal(hvApplianceValue({ word: "Ready", left: "28 min left" }), "Ready · 28 min left");
+  a.equal(hvApplianceValue({ word: "Off", left: "" }), "Off");
+  const { hvApplianceBusy } = require('../home-view.js');
+  a.equal(hvApplianceBusy({ word: "Ready", left: "28 min left" }), false);   // a picked cycle, not started
+  a.equal(hvApplianceBusy({ word: "Rinsing", left: "" }), true);
+  a.equal(hvApplianceBusy({ word: "", left: "5 min left" }), true);
+});
+
+test("haApplianceChips: LG's initial and end read as Ready and Done", () => {
+  const reg = haBuildRegistry([], [], [{ id: "w", name: "Washer" }, { id: "d", name: "Dryer" }],
+    { entities: [{ ei: "sensor.washer_current_status", di: "w" }, { ei: "sensor.dryer_current_status", di: "d" }] });
+  const states = { "sensor.washer_current_status": { state: "initial" }, "sensor.dryer_current_status": { state: "end" } };
+  a.deepEqual(haApplianceChips(Object.keys(states), reg, states).map(c => c.word), ["Ready", "Done"]);
 });

@@ -8687,6 +8687,9 @@ const HA_HOUSE_COVERS  = ['garage', 'gate'];   // cover device_class values that
 const HA_DOOR_CLASSES   = ['door', 'garage_door', 'opening'];   // binary_sensor classes shown as doors
 const HA_SAFETY_CLASSES = ['smoke', 'carbon_monoxide', 'gas', 'safety', 'moisture'];
 const HA_APPLIANCE_PLATFORMS = ['lg_thinq'];   // integrations whose devices get one strip chip each
+// LG ThinQ states that read oddly as they come: "initial" is a cycle picked
+// and waiting to start, "end" a finished one.
+const HA_APPLIANCE_WORDS = { power_off: 'Off', initial: 'Ready', end: 'Done' };
 const HA_TILE_MIN_H = 190;  // a slot (one full room tile, or two compact ones) shorter or narrower than these can't be read: the grid scrolls instead
 const HA_TILE_MIN_W = 220;
 const HA_SCENE_RECENT_MS = 12 * 3600000;   // a scene set within this long shows as the room's current mode
@@ -8713,7 +8716,7 @@ let _haAllOffTimer = null;
 let _haRoomCtx = '';
 let _haRoomColors = null;
 let _haPlan = null;     // the last room layout: { plan, rooms }, for the sheet and room actions
-let _haSheet = null;    // what the sheet shows: { kind: 'room', id } | { kind: 'list', list } | { kind: 'entity', id } | { kind: 'solar' }
+let _haSheet = null;    // what the sheet shows: { kind: 'room', id } | { kind: 'list', list } | { kind: 'entity', id } | { kind: 'solar' } | { kind: 'find' }
 let _haCamAt = 0;       // when camera stills were last fetched
 let _haLists = {};      // strip groups a chip opens in the sheet (windows, smoke and CO, each appliance)
 let _haRinging = {};    // find-my-phone script id -> when its chip was tapped (haRingPhone)
@@ -9055,7 +9058,7 @@ function haApplianceChips(ids, reg, states) {
     const raw = st && st.state;
     const word = !raw || raw === 'unknown' ? ''
       : raw === 'unavailable' ? 'Offline'
-      : raw === 'power_off' ? 'Off'
+      : Object.hasOwn(HA_APPLIANCE_WORDS, raw) ? HA_APPLIANCE_WORDS[raw]
       : String(raw).replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
     let left = '';
     const lt = leftId && states[leftId];
@@ -9351,10 +9354,15 @@ function renderHaView() {
     // Pinned entities live in their rooms here; the sidebar card keeps its list.
     const visible = Object.keys(haAll).filter(id => haViewEdit || !hidden.has(id));
     const plan = haRoomPlan(visible, haReg, haAll);
-    const rooms = plan.floors.flatMap(f => f.rooms);
+    // Rooms whose lights are all offline go last, after "No room yet", as small
+    // tiles (haRoomTile()): there's nothing to switch in them until they're back.
+    const all = plan.floors.flatMap(f => f.rooms);
+    const rooms = all.filter(r => !haRoomOffline(r));
     if (plan.loose.length) rooms.push({ id: HA_LOOSE_ROOM, name: 'No room yet', ids: plan.loose, scenes: [] });
+    rooms.push(...all.filter(r => haRoomOffline(r)));
     _haPlan = { plan, rooms };
-    _haRoomColors = haRoomColors(rooms);
+    // Colors from Home Assistant's order, not the shown one, so a room keeps its color when another drops offline.
+    _haRoomColors = haRoomColors(plan.loose.length ? [...all, { id: HA_LOOSE_ROOM, name: 'No room yet' }] : all);
     body.classList.add('is-compact');
     // Cameras get their own column of pictures down the right, beside the rooms,
     // so the strip keeps its room for the chips (smoke and CO, the appliances).
@@ -9414,13 +9422,10 @@ function haStripHtml(s, byName, opts = {}) {
   const sorted = ids => ids.slice().sort(byName);
   _haLists = {};
 
-  // Find-my-phone chips first: a tap runs the person's find_<name>_phone script (haRingPhone).
-  sorted(s.phone || []).forEach(id => {
-    const st = haAll[id] || {};
-    const ringing = st.state === 'on' || !!_haRinging[id];
-    out.push(haChip({ icon: '📱', name: name(id), value: !haIsLive(st) ? 'Offline' : ringing ? 'Ringing' : 'Tap to ring',
-      tone: !haIsLive(st) ? 'warn' : ringing ? 'on' : '', act: haIsLive(st) && !ringing ? 'ring' : '', eid: id }));
-  });
+  // One Find… chip first, for every find_<name>_phone script: a tap opens a
+  // picker of who it can ring (the 'find' sheet), and a name there rings them (haRingPhone).
+  const phones = haFindPeople(s.phone);
+  if (phones.length) out.push(haChip({ icon: '📱', name: 'Find…', ...hvFindChip(phones), act: 'find' }));
 
   if (!opts.noClimate) sorted(s.climate).forEach(id => {
     const st = haAll[id] || {};
@@ -9457,8 +9462,8 @@ function haStripHtml(s, byName, opts = {}) {
   }
   haApplianceChips(s.appliance, haReg, haAll).forEach((c, i) => {
     _haLists['app' + i] = { title: c.name, ids: c.ids };
-    const busy = c.left || /run|wash|dry|rins|spin|cook|heat/i.test(c.word);
-    out.push(haChip({ icon: '🧺', name: c.name, value: [c.word, c.left].filter(Boolean).join(' · '), tone: busy ? 'on' : '', act: 'list', list: 'app' + i }));
+    const busy = hvApplianceBusy(c);
+    out.push(haChip({ icon: '🧺', name: c.name, value: hvApplianceValue(c), tone: busy ? 'on' : '', act: 'list', list: 'app' + i }));
   });
   sorted(s.vacuum).forEach(id => {
     const st = haAll[id] || {};
@@ -9520,9 +9525,21 @@ function haRoomTile(room) {
     fans: fans.map(id => haFanTileRow(id, room.name, fans.length > 1)),
     pills,
     loose,
-    compact: !fans.length && haRoomSize(room, lights) === 'compact',
+    compact: (!loose && haRoomOffline(room)) || (!fans.length && haRoomSize(room, lights) === 'compact'),
     offline: !lights.length && offline > 0,
   });
+}
+
+/**
+ * A room with nothing answering: it has lights, every one is offline, and
+ * nothing else in it is live. Its tile is small and sits at the end, since
+ * its modes and power button can't do anything until the lights are back.
+ */
+function haRoomOffline(room) {
+  if (!room || room.id === HA_LOOSE_ROOM) return false;
+  const hidden = new Set(haConfig.hidden || []);
+  const ids = (room.ids || []).filter(id => !hidden.has(id));
+  return ids.some(id => haEntityDomain(id) === 'light') && !ids.some(id => haIsLive(haAll[id]));
 }
 
 /** The fans a room tile shows, in name order: a fan group stands in for the fans it runs. */
@@ -9841,6 +9858,26 @@ function renderHaSheet() {
     tools.innerHTML = '';
     el.dataset.area = '';
     bodyEl.innerHTML = `<div class="ha-solar-sheet">${d.html}</div>`;
+    el.style.display = '';
+    return;
+  } else if (sh.kind === 'find') {
+    // Find…: one big button per person. A tap rings them; the sheet stays
+    // open and shows Ringing, so a second person can be rung from here too.
+    const people = haFindPeople(_haPlan && _haPlan.plan.status.phone);
+    if (!people.length) { closeHaSheet(); return; }
+    title.textContent = 'Find a phone';
+    meta.textContent = 'Tap a name to ring their phone';
+    tools.innerHTML = '';
+    el.dataset.area = '';
+    bodyEl.innerHTML = `<div class="ha-find-list">${people.map(p => {
+      const word = !p.live ? 'Offline' : p.ringing ? 'Ringing…' : 'Tap to ring';
+      const cls = ['ha-find-person', p.ringing && 'is-ringing', !p.live && 'is-offline'].filter(Boolean).join(' ');
+      return `<button class="${cls}" data-act="ring" data-eid="${esc(p.id)}"${p.live && !p.ringing ? '' : ' disabled'} aria-label="${esc(`Ring ${p.name}'s phone`)}">
+        <span class="ha-find-icon" aria-hidden="true">📱</span>
+        <span class="ha-find-name">${esc(p.name)}</span>
+        <span class="ha-find-word">${word}</span>
+      </button>`;
+    }).join('')}</div>`;
     el.style.display = '';
     return;
   } else if (sh.kind === 'list') {
@@ -10175,6 +10212,7 @@ function haCamTileHtml(id) {
   return `<button class="${cls}" data-act="cam" data-eid="${esc(id)}" aria-label="${esc(label)}">
       <img class="ha-camtile-img" ${pic.src ? `src="${esc(pic.src)}"` : ''} alt="" />
       <span class="ha-camtile-play">${icon('play')}</span>
+      <span class="ha-camtile-ph" aria-hidden="true">📹</span>
       <span class="ha-camtile-cap"><span class="ha-camtile-name">${esc(haEntityName(id))}</span><span class="ha-camtile-when">${esc(haCamWhen(id))}</span></span>
     </button>`;
 }
@@ -10353,6 +10391,14 @@ function haTileCover(id, st) {
 
 // ── Actions ──
 
+/** The people the Find… chip can ring: each find_<name>_phone script with its person's name and state, in name order. */
+function haFindPeople(ids) {
+  return (ids || []).map(id => {
+    const st = haAll[id] || {};
+    return { id, name: hvFindWho(haEntityName(id)), live: haIsLive(st), ringing: st.state === 'on' || !!_haRinging[id] };
+  }).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Ring someone's phone: run their find_<name>_phone script. Only scripts with that name (HA_FIND_PHONE). */
 async function haRingPhone(id) {
   if (!HA_FIND_PHONE.test(id || '') || _haRinging[id]) return;
@@ -10360,8 +10406,7 @@ async function haRingPhone(id) {
   renderHaView();
   try {
     await haFetch('/api/services/script/turn_on', { method: 'POST', body: JSON.stringify({ entity_id: id }) });
-    const n = haEntityName(id);
-    showToast(`📱 ${/^find\s+/i.test(n) ? n.replace(/^find\s+/i, 'Ringing ') : 'Ringing ' + n}`, 4000);
+    showToast(`📱 Ringing ${hvFindWho(haEntityName(id))}'s phone`, 4000);
   } catch (e) {
     delete _haRinging[id];
     showToast('⚠️ ' + e.message, 5000);
@@ -10740,7 +10785,8 @@ function setupHaView() {
     if (act === 'solar') { _haSolarPeriod = 'now'; _haSolarMore = false; openHaSheet({ kind: 'solar' }); return; }
     if (act === 'solarperiod') { _haSolarPeriod = el.dataset.period; renderHaSheet(); return; }
     if (act === 'solarmore') { _haSolarMore = !_haSolarMore; renderHaSheet(); return; }
-    if (act === 'ring') { haRingPhone(el.dataset.eid); return; }
+    if (act === 'find') { openHaSheet({ kind: 'find' }); return; }
+    if (act === 'ring') { if (!el.disabled) haRingPhone(el.dataset.eid); return; }
     if (act === 'scene') { haViewCall(el.dataset.eid, 'scene', 'turn_on'); return; }
     const tile = el.closest('[data-eid]');
     if (tile) haViewAction(act, tile.dataset.eid, el);
