@@ -949,15 +949,13 @@ test("hvFindWho names the person a find-my-phone script rings", () => {
   a.equal(hvFindWho(""), "Phone");
 });
 
-test("hvFindChip says who it can ring, or who's ringing", () => {
+test("hvFindChip reads just Find…, with a dot while a phone rings or none answers", () => {
   const { hvFindChip } = require('../home-view.js');
   const m = { name: "Mommy", live: true, ringing: false }, d = { name: "Daddy", live: true, ringing: false };
-  a.deepEqual(hvFindChip([d, m]), { value: "Daddy or Mommy", tone: "" });
-  a.deepEqual(hvFindChip([m]), { value: "Mommy", tone: "" });
-  a.deepEqual(hvFindChip([d, { ...m, ringing: true }]), { value: "Ringing Mommy", tone: "on" });
-  a.deepEqual(hvFindChip([{ ...d, live: false }, m]), { value: "Mommy", tone: "" });
-  a.deepEqual(hvFindChip([{ ...d, live: false }]), { value: "Offline", tone: "warn" });
-  a.deepEqual(hvFindChip([d, m, { name: "Jack", live: true }]), { value: "3 people", tone: "" });
+  a.deepEqual(hvFindChip([d, m]), { value: "", tone: "" });
+  a.deepEqual(hvFindChip([d, { ...m, ringing: true }]), { value: "", tone: "on" });
+  a.deepEqual(hvFindChip([{ ...d, live: false }, m]), { value: "", tone: "" });
+  a.deepEqual(hvFindChip([{ ...d, live: false }]), { value: "", tone: "warn" });
 });
 
 test("hvApplianceValue: a running appliance shows only its time left", () => {

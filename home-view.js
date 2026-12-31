@@ -264,15 +264,14 @@ function hvFindWho(name) {
 
 /**
  * The one Find… chip for everyone's find-my-phone scripts. `people` is
- * [{ name, live, ringing }]. Its value names who it can ring ("Mommy or
- * Daddy"), or who's ringing now; a tap opens the picker either way.
+ * [{ name, live, ringing }]. The chip reads just "Find…" with a phone; its dot
+ * shows when a phone is ringing (or that none can be reached). A tap opens
+ * the picker either way.
  */
 function hvFindChip(people) {
-  const ringing = people.filter(p => p.ringing).map(p => p.name);
-  if (ringing.length) return { value: 'Ringing ' + ringing.join(' and '), tone: 'on' };
-  const live = people.filter(p => p.live).map(p => p.name);
-  if (!live.length) return { value: 'Offline', tone: 'warn' };
-  return { value: live.length <= 2 ? live.join(' or ') : `${live.length} people`, tone: '' };
+  if (people.some(p => p.ringing)) return { value: '', tone: 'on' };
+  if (!people.some(p => p.live)) return { value: '', tone: 'warn' };
+  return { value: '', tone: '' };
 }
 
 /**
