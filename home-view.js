@@ -380,7 +380,7 @@ function hvSolarDetail({ watts, todayKwh, lifetimeKwh, peakW, live, inverters })
 // ── Solar trends ──
 
 // The solar sheet's charts: what the panels made by day, week, month and
-// year, from Home Assistant's long-term statistics (WebSocket
+// year, from Home Assistant's long-term statistics (its live connection's
 // recorder/statistics_during_period, types ['change']) for the ECU's energy
 // sensor. Years are summed from months, since Home Assistant has no yearly
 // period. Each app asks for the rows; these only lay them out.
