@@ -8748,7 +8748,8 @@ const HA_CAM_SNAP_SETTLE_MS = 1500;  // a stream's first frames can be grey; wai
 const HA_CAM_SNAP_W       = 640;     // kept frames are scaled to this width
 let _haCamShots   = lsGet('fh_haCamShots', {});   // camera entity_id → { src (JPEG data URL), at }
 const _haCamTried = {};    // camera entity_id → when a grab last started, kept or not
-let _haCamGrab    = null;  // the grab in flight: { id, s, timer }
+const _haCamFail  = {};    // camera entity_id → why its last grab kept no picture (logged too)
+let _haCamGrab    = null;  // the grab in flight: { id, s, timer, video }
 let _haCamLiveTicket = 0;  // bumped by every start and stop of the live view, so a slow start can tell it's stale
 
 // ── Pure helpers (mirrored in tests/home-assistant.test.js) ──
@@ -9386,6 +9387,7 @@ function renderHaView() {
   }
   renderHaSheet();
   haRefreshCameraImages();
+  if (_haCamGrab) haPaintCamTile(_haCamGrab.id);   // the grab's stream plays in its tile, which the render rebuilt
   haCamNextGrab();
 }
 
@@ -10117,9 +10119,10 @@ function haCamAgo(at, now = Date.now()) {
 /** The line under a camera's name in the column. */
 function haCamWhen(id) {
   if (!haIsLive(haAll[id])) return 'Offline';
-  if (_haCamGrab && _haCamGrab.id === id) return 'Updating…';
+  if (_haCamGrab && _haCamGrab.id === id) return 'Live, taking a picture…';
   const pic = haCamPic(id);
-  return pic.src ? haCamAgo(pic.at) : 'Tap for live view';
+  if (pic.src) return haCamAgo(pic.at);
+  return _haCamFail[id] ? 'No picture yet. Tap for live view' : 'Tap for live view';
 }
 
 /** One camera in the column: its latest picture, name and age. A tap opens it live (or larger). */
@@ -10151,6 +10154,13 @@ function haPaintCamTile(id) {
   if (haCamIsLiveOnly(id) && pic.src) {
     document.querySelectorAll(`#haView .ha-tile-camera[data-eid="${CSS.escape(id)}"] .ha-cam-img`).forEach(img => { img.src = pic.src; });
   }
+  // A grab's stream plays in its tile; a render rebuilt the tile, so put it back.
+  const grab = _haCamGrab;
+  if (grab && grab.id === id) {
+    const tile = document.querySelector(`#haCamCol .ha-camtile[data-eid="${CSS.escape(id)}"]`);
+    if (tile && grab.video.parentNode !== tile) tile.insertBefore(grab.video, tile.querySelector('.ha-camtile-play'));
+    if (grab.video.paused && grab.video.srcObject) grab.video.play().catch(() => {});
+  }
 }
 
 /** Keep each column tile's "4 min ago" current between renders. */
@@ -10174,6 +10184,8 @@ function haCamKeepFrame(id, video) {
     src = c.toDataURL('image/jpeg', 0.72);
   } catch (e) { logError('Home view camera picture', e); return false; }
   _haCamShots[id] = { src, at: Date.now() };
+  // Keep only cameras Home Assistant still has, so removed ones don't fill storage.
+  Object.keys(_haCamShots).forEach(k => { if (k !== id && haAll[k] === undefined && Object.keys(haAll).length) delete _haCamShots[k]; });
   try { localStorage.setItem('fh_haCamShots', JSON.stringify(_haCamShots)); } catch {}   // full storage: keep it in memory only
   haPaintCamTile(id);
   return true;
@@ -10198,37 +10210,59 @@ function haCamNextGrab() {
   if (due.length) haGrabCamFrame(due[0]);
 }
 
-/** Open a short stream from a live-only camera, keep one frame, and close it. */
+/**
+ * Open a short stream from a live-only camera, keep one frame, and close it.
+ * The stream plays in the camera's own tile while it runs (a live picture for
+ * a few seconds), which also keeps the browser decoding it: a video that isn't
+ * in the page may never draw a frame. The frame is taken HA_CAM_SNAP_SETTLE_MS
+ * after the first one arrives, since a stream's first frames can be grey.
+ */
 async function haGrabCamFrame(id) {
   _haCamTried[id] = Date.now();
-  const grab = { id, s: null, timer: null };
-  _haCamGrab = grab;
-  haPaintCamTile(id);
+  delete _haCamFail[id];
   const video = document.createElement('video');
+  video.className = 'ha-camtile-live';
   video.muted = true;
   video.playsInline = true;
-  const done = () => {
+  video.autoplay = true;
+  const grab = { id, s: null, timer: null, video };
+  _haCamGrab = grab;
+  haPaintCamTile(id);
+  const done = (why) => {
     if (_haCamGrab !== grab) return;
     _haCamGrab = null;
     clearTimeout(grab.timer);
     haCloseCamStream(grab.s);
     video.pause();
     video.srcObject = null;
+    video.remove();
+    if (why) {
+      _haCamFail[id] = why;
+      logError('Home view camera picture', new Error(`${id}: ${why}`));
+    }
     haPaintCamTile(id);
     setTimeout(haCamNextGrab, 1000);   // the next camera that's due, if any
   };
-  grab.timer = setTimeout(done, HA_CAM_SNAP_WAIT_MS);
-  video.addEventListener('playing', () => setTimeout(() => {
-    if (_haCamGrab !== grab) return;
-    haCamKeepFrame(id, video);
-    done();
-  }, HA_CAM_SNAP_SETTLE_MS), { once: true });
+  grab.timer = setTimeout(() => done(video.videoWidth ? 'no clear frame in time' : 'no video arrived'), HA_CAM_SNAP_WAIT_MS);
+  let armed = false;
+  const take = () => {
+    if (armed || _haCamGrab !== grab) return;
+    armed = true;
+    setTimeout(() => {
+      if (_haCamGrab !== grab) return;
+      done(haCamKeepFrame(id, video) ? '' : 'the frame was empty');
+    }, HA_CAM_SNAP_SETTLE_MS);
+  };
+  // The first frame that arrives starts the clock (requestVideoFrameCallback where the browser has it).
+  if (typeof video.requestVideoFrameCallback === 'function') video.requestVideoFrameCallback(take);
+  video.addEventListener('loadeddata', take, { once: true });
+  video.addEventListener('playing', take, { once: true });
   grab.s = await haOpenCamStream(id, {
     wanted: () => _haCamGrab === grab,
     onTrack: stream => { video.srcObject = stream; video.play().catch(() => {}); },
-    onNote: () => {},
+    onNote: text => done(text),
   });
-  if (!grab.s) done();
+  if (!grab.s) done(_haCamGrab === grab ? 'no stream' : '');
 }
 
 /** Stop a picture grab now (the live view wants the camera). */
@@ -10238,6 +10272,9 @@ function haCancelCamGrab() {
   _haCamGrab = null;
   clearTimeout(grab.timer);
   haCloseCamStream(grab.s);
+  grab.video.pause();
+  grab.video.srcObject = null;
+  grab.video.remove();
   haPaintCamTile(grab.id);
 }
 

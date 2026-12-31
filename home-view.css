@@ -100,7 +100,8 @@ button.ha-hero-card { cursor: pointer; touch-action: manipulation; }
   min-height: 52px;
   padding: 6px 14px 6px 10px;
   background: var(--card-bg);
-  border: var(--card-border-width, 1px) solid var(--card-border);
+  /* Every chip has an edge you can see, whatever the theme's card border. */
+  border: var(--card-border-width, 1px) solid color-mix(in srgb, var(--text) 24%, transparent);
   border-radius: var(--chip-radius);
   box-shadow: var(--card-shadow);
   color: var(--text);
@@ -132,6 +133,8 @@ html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
 
 .ha-rtile {
   --room-glow: transparent;
+  --ha-chip-h: 36px;          /* every scene, fan and "+N" chip is this tall, so a row's room is known */
+  --ha-power: 52px;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -241,13 +244,21 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
 .ha-rtile.has-on .ha-rtile-sum { color: color-mix(in srgb, var(--room-ink, var(--bg)) 88%, transparent); font-weight: var(--weight-semi); }
 .ha-rtile-foot {
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: var(--ha-power);   /* never squeezed past the all-lights button */
   display: flex;
   align-items: flex-end;
   gap: 10px;
   min-width: 0;
 }
-.ha-rtile-scenes { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; max-height: 40px; overflow: hidden; flex: 0 0 auto; }
+/* Scenes: as many as fit, wrapping onto a second row before hvFitScenes()
+   puts the rest behind "+N". At least one row always shows. */
+.ha-rtile-scenes {
+  display: flex; flex-wrap: wrap; align-content: flex-start; gap: 6px;
+  min-width: 0; flex: 0 1 auto;
+  min-height: var(--ha-chip-h);
+  max-height: calc(var(--ha-chip-h) * 2 + 6px);
+  overflow: hidden;
+}
 /* One button per light: tap to turn it on or off. The dot takes the light's color. */
 .ha-rtile-lights {
   flex: 1 1 auto;
@@ -315,7 +326,9 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   color: var(--text);
   font: inherit;
   font-size: var(--text-sm);
-  padding: 7px 12px;
+  height: var(--ha-chip-h, 36px);
+  line-height: calc(var(--ha-chip-h, 36px) - 2px);
+  padding: 0 12px;
   cursor: pointer;
   touch-action: manipulation;
   white-space: nowrap;
@@ -347,7 +360,7 @@ html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent
    the switch always shows. With no light buttons, the row sits in the bottom
    row in their place. */
 .ha-rtile-fans { flex: 1 1 auto; min-width: 0; align-self: flex-end; }
-.ha-rtile-fan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; overflow: hidden; }
+.ha-rtile-fan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; max-height: var(--ha-chip-h); overflow: hidden; }
 .ha-rtile-fan .ha-scene { flex: 0 0 auto; }
 .ha-rtile-fan .ha-scene:disabled { opacity: .5; cursor: default; }
 .ha-fan-name { flex: 0 0 auto; font-size: var(--text-sm); font-weight: var(--weight-semi); }
@@ -361,19 +374,36 @@ button.ha-scene-more {
   background: none;
   border: 1px solid var(--control-border);
   border-radius: var(--chip-radius);
-  padding: 7px 12px;
+  height: var(--ha-chip-h, 36px);
+  line-height: calc(var(--ha-chip-h, 36px) - 2px);
+  padding: 0 12px;
   font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semi);
   color: var(--muted);
   white-space: nowrap;
   cursor: pointer; touch-action: manipulation;
 }
 .ha-scene-more[hidden] { display: none; }
+/* On a dark tile the chips' edges are drawn from the text color, so every chip shows its border. */
+.ha-rtile:not(.has-on) :is(.ha-scene:not(.active), button.ha-scene-more, .ha-lpill, .ha-lpill-more) {
+  border-color: color-mix(in srgb, var(--text) 26%, transparent);
+}
 .ha-rtile.has-on button.ha-scene-more { border-color: color-mix(in srgb, var(--room-ink, var(--bg)) 35%, transparent); }
-/* A room with no light buttons gives its scenes a second row. */
-/* The scenes give way first on a short tile, so the power button below them
-   always shows; hvFitScenes() then measures the smaller row. */
-.ha-rtile.no-pills .ha-rtile-scenes { max-height: 82px; flex: 0 1 auto; min-height: 36px; }
-.ha-rtile.no-pills .ha-rtile-foot { flex: 0 0 auto; margin-top: auto; }   /* power at the bottom right, like every full tile */
+/* A room with no light buttons: name and summary across the top, the
+   scenes under them filling the tile down to the bottom, its fans along the
+   bottom, and the all-lights button in the bottom right corner beside them,
+   so the scenes use the height beside the button. */
+.ha-rtile.no-pills:not(.is-compact) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(var(--ha-chip-h), 1fr) auto;
+  align-content: stretch;
+}
+.ha-rtile.no-pills:not(.is-compact) > .ha-rtile-top { grid-column: 1 / -1; }
+.ha-rtile.no-pills:not(.is-compact) > .ha-rtile-scenes { grid-column: 1; grid-row: 2; max-height: none; min-height: 0; }
+.ha-rtile.no-pills:not(.is-compact) > .ha-rtile-foot { display: contents; }
+.ha-rtile.no-pills:not(.is-compact) .ha-rtile-foot > .ha-rtile-lights { display: none; }
+.ha-rtile.no-pills:not(.is-compact) .ha-rtile-fans { grid-column: 1; grid-row: 3; align-self: end; }
+.ha-rtile.no-pills:not(.is-compact) .ha-rtile-power { grid-column: 2; grid-row: 2 / 4; align-self: end; }
 .ha-rtile.has-on .ha-scene-more { color: inherit; }
 .ha-rtile-power {
   flex: 0 0 auto;
