@@ -885,10 +885,21 @@ test("hvSolarRoofParse and hvSolarRoofHtml: a checked layout, each panel filled 
   a.throws(() => hvSolarRoofParse({ panelW: 5, groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /panelW/);
   const watts = { 'sensor.inverter_1_power_ch_1': 175, 'sensor.inverter_1_power_ch_2': 400.4 };
   const model = hvSolarRoofModel(layout, id => watts[id] ?? null);
-  a.deepEqual(model.groups[0], { name: 'Over the garage', watts: 575, cols: 3, rows: 2,
+  a.deepEqual(model.groups[0], { name: 'Over the garage', watts: 575, cols: 3, rows: 2, gx: null, gy: null,
     panels: [{ x: 0, y: 0, watts: 175 }, { x: 1, y: 1, watts: 400 }, { x: 2, y: 1, watts: null }] });
   const html = hvSolarRoofHtml(model);
   a.ok(html.includes('--f: 0.500') && html.includes('--f: 1.000') && html.includes('is-off') && html.includes('575 W'));
+  // Placed sections share one drawing; a name runs only up to the next section on its right.
+  const { hvSolarRoofPlace } = require('../home-view.js');
+  const placed = hvSolarRoofParse({ groups: [
+    { name: 'Tall', x: 0, y: 0, panels: [0, 1, 2, 3, 4, 5].map(y => ({ x: 0, y, id: `sensor.a_power_ch_${y + 1}` })) },
+    { name: 'Wide', x: 4, y: 0, panels: [0, 1, 2, 3].map(x => ({ x, y: 0, id: `sensor.b_power_ch_${x + 1}` })) },
+    { name: 'Below', x: 4, y: 2, panels: [{ x: 0, y: 0, id: 'sensor.c_power_ch_1' }] }] });
+  const pm = hvSolarRoofModel(placed, () => 10);
+  a.deepEqual(hvSolarRoofPlace(pm), { w: 8, h: 6, lw: [3.75, 4, 4] });
+  a.equal(hvSolarRoofPlace(model), null);   // sections without x and y wrap
+  a.ok(hvSolarRoofHtml(pm).includes('class="ha-roof is-placed"') && hvSolarRoofHtml(pm).includes('--gx: 4; --gy: 2; --lw: 4'));
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', x: 0, y: 0, panels: [{ x: 0, y: 0, id: 'sensor.a_power_ch_1' }] }, { name: 'B', panels: [{ x: 0, y: 0, id: 'sensor.b_power_ch_1' }] }] }), /or none of them/);
   const evil = hvSolarRoofModel(hvSolarRoofParse({ groups: [{ name: '<img src=x>', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }] }] }), () => 1);
   a.ok(!hvSolarRoofHtml(evil).includes('<img'));
 });

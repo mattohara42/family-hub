@@ -466,7 +466,10 @@ function hvSolarNowHtml(sky, text) {
 // { "panelW": 350, "groups": [{ "name": "Over the garage",
 //   "panels": [{ "x": 0, "y": 0, "id": "sensor.<…>_power_ch_1" }, …] }, …] }.
 // x and y count panels from the group's top left, in halves for a staggered row.
-// panelW is the watts that fill a panel to the top (350 if left out).
+// A section may also have its own "x" and "y", in panels from the roof's top
+// left, to place the sections as they sit (every section or none); without
+// them the sections wrap side by side. panelW is the watts that fill a panel
+// to the top (350 if left out).
 const HV_ROOF_CHANNEL = /^sensor\.[a-z0-9_]{1,100}_power_ch_\d{1,2}$/;
 
 /** A roof layout, checked: { panelW, groups }. Throws an Error that says what's wrong. */
@@ -497,9 +500,13 @@ function hvSolarRoofParse(value) {
       seen.add(p.id);
       return { x: Math.round(p.x * 2) / 2, y: Math.round(p.y * 2) / 2, id: p.id };
     });
-    return { name: g.name.trim(), panels };
+    const ok = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 40;
+    if ((g.x != null || g.y != null) && !(ok(g.x) && ok(g.y))) throw new Error(`${where}: "x" and "y" must be numbers from 0 to 40.`);
+    return { name: g.name.trim(), panels, ...(g.x != null ? { x: Math.round(g.x * 2) / 2, y: Math.round(g.y * 2) / 2 } : {}) };
   });
   if (count > 200) throw new Error('The roof layout has more than 200 panels.');
+  const placed = groups.filter(g => g.x != null).length;
+  if (placed && placed < groups.length) throw new Error('Give every roof section an "x" and "y", or none of them.');
   return { panelW, groups };
 }
 
@@ -521,8 +528,28 @@ function hvSolarRoofModel(layout, wattsOf) {
       const read = panels.filter(p => p.watts != null);
       return {
         name: g.name, watts: read.length ? read.reduce((t, p) => t + p.watts, 0) : null,
-        cols: Math.max(...panels.map(p => p.x)) + 1, rows: Math.max(...panels.map(p => p.y)) + 1, panels,
+        cols: Math.max(...panels.map(p => p.x)) + 1, rows: Math.max(...panels.map(p => p.y)) + 1,
+        gx: g.x ?? null, gy: g.y ?? null, panels,
       };
+    }),
+  };
+}
+
+/**
+ * Where placed sections sit on one drawing, from each section's gx and gy:
+ * { w, h } in panels for the whole drawing, and each section's lw, how many
+ * panels wide its name may run before it would reach the next section to its
+ * right. Null when the sections aren't placed and simply wrap.
+ */
+function hvSolarRoofPlace(model) {
+  if (!model || !model.groups.length || model.groups.some(g => g.gx == null || g.gy == null)) return null;
+  const gs = model.groups;
+  return {
+    w: Math.max(...gs.map(g => g.gx + g.cols)),
+    h: Math.max(...gs.map(g => g.gy + g.rows)),
+    lw: gs.map(a => {
+      const right = gs.filter(b => b !== a && b.gx > a.gx && b.gy < a.gy + a.rows + 1 && b.gy + b.rows + 1 > a.gy).map(b => b.gx - a.gx - 0.25);
+      return right.length ? Math.min(...right) : Math.max(...gs.map(g => g.gx + g.cols)) - a.gx;
     }),
   };
 }
@@ -535,13 +562,17 @@ function hvSolarRoofFill(model, p) {
 /** The roof as markup for home-view.css (Home Remote builds the same with h()). */
 function hvSolarRoofHtml(model) {
   if (!model) return '';
-  return `<div class="ha-roof" role="group" aria-label="Each panel now">${model.groups.map(g =>
-    `<div class="ha-roof-group"><div class="ha-roof-head"><span class="ha-roof-name">${hvEsc(g.name)}</span>${
+  const place = hvSolarRoofPlace(model);
+  const groups = model.groups.map((g, i) =>
+    `<div class="ha-roof-group"${place ? ` style="--gx: ${g.gx}; --gy: ${g.gy}; --lw: ${place.lw[i]}"` : ''}><div class="ha-roof-head" title="${hvEsc(g.name)}"><span class="ha-roof-name">${hvEsc(g.name)}</span>${
       g.watts != null ? `<span class="ha-roof-w">${hvEsc(hvSolarPower(g.watts))}</span>` : ''}</div><div class="ha-roof-panels" style="--cols: ${g.cols}; --rows: ${g.rows}">${
       g.panels.map(p => {
         const f = hvSolarRoofFill(model, p);
         return `<div class="ha-roof-panel${f == null ? ' is-off' : ''}" style="--x: ${p.x}; --y: ${p.y}${f != null ? `; --f: ${f.toFixed(3)}` : ''}" title="${hvEsc(p.watts != null ? hvSolarPower(p.watts) : 'No reading')}"><span class="ha-roof-fill"></span><span class="ha-roof-pw">${p.watts != null ? p.watts : '–'}</span></div>`;
-      }).join('')}</div></div>`).join('')}</div>`;
+      }).join('')}</div></div>`).join('');
+  return place
+    ? `<div class="ha-roof is-placed" role="group" aria-label="Each panel now"><div class="ha-roof-canvas" style="--w: ${place.w}; --h: ${place.h}">${groups}</div></div>`
+    : `<div class="ha-roof" role="group" aria-label="Each panel now">${groups}</div>`;
 }
 
 // ── Solar trends ──
@@ -850,6 +881,6 @@ if (typeof module !== 'undefined' && module.exports) {
     HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
     HV_SOLAR_PERIODS, HV_SOLAR_VIEWS, hvSolarWindow, hvSolarTrend, hvSolarHeights, hvSolarChartHtml, hvSolarTip, hvSolarBarClass, hvSolarVs,
     HV_SKY_WORDS, HV_SKY_PARTS, hvSolarSky, hvSkySvg, hvSolarNowText, hvSolarNowHtml,
-    HV_ROOF_CHANNEL, hvSolarRoofParse, hvSolarRoofModel, hvSolarRoofFill, hvSolarRoofHtml,
+    HV_ROOF_CHANNEL, hvSolarRoofParse, hvSolarRoofModel, hvSolarRoofPlace, hvSolarRoofFill, hvSolarRoofHtml,
   };
 }
