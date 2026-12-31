@@ -9609,18 +9609,23 @@ function haSolarHtml(ids) {
 // and kept for a few minutes (home-view.js hvSolarTrend lays them out).
 const HA_SOLAR_STATS_MS = 10 * 60 * 1000;
 let _haSolarPeriod = 'day';
-let _haSolarStats = {};   // period → { at, rows, err, loading }
+let _haSolarStats = {};   // period → { id, at, rows, err, loading (when the read started) }
 
 async function haSolarLoad(period, statId) {
   const c = _haSolarStats[period];
-  if (c && c.id === statId && (c.loading || Date.now() - c.at < HA_SOLAR_STATS_MS)) return;
-  _haSolarStats[period] = { ...(c && c.id === statId ? c : {}), id: statId, loading: true };
+  // A read that never came back (the live connection dropped mid-request) is stale after 30 s.
+  const busy = c && c.loading && Date.now() - c.loading < 30000;
+  if (c && c.id === statId && (busy || (!c.loading && Date.now() - c.at < HA_SOLAR_STATS_MS))) return;
+  _haSolarStats[period] = { ...(c && c.id === statId ? c : {}), id: statId, loading: Date.now() };
   const w = hvSolarWindow(period);
   try {
-    const res = await haLiveRequest({
-      type: 'recorder/statistics_during_period', start_time: w.start.toISOString(), end_time: new Date().toISOString(),
-      statistic_ids: [statId], period: w.ha, types: ['change'], units: { energy: 'kWh' },
-    });
+    const res = await Promise.race([
+      haLiveRequest({
+        type: 'recorder/statistics_during_period', start_time: w.start.toISOString(), end_time: new Date().toISOString(),
+        statistic_ids: [statId], period: w.ha, types: ['change'], units: { energy: 'kWh' },
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Home Assistant took too long.')), 20000)),
+    ]);
     _haSolarStats[period] = { id: statId, at: Date.now(), rows: (res && res[statId]) || [] };
   } catch (e) {
     // Try again in a minute rather than after the full wait.
@@ -9631,9 +9636,9 @@ async function haSolarLoad(period, statId) {
 
 /** The trend part of the solar sheet: period chips, then the chart or why there isn't one. */
 function haSolarTrendHtml(statId) {
+  if (!statId) return '';
   const tabs = `<div class="ha-solar-tabs" role="group" aria-label="Show by">${HV_SOLAR_PERIODS.map(p =>
     `<button class="ha-scene${p.key === _haSolarPeriod ? ' active' : ''}" data-act="solarperiod" data-period="${p.key}" aria-pressed="${p.key === _haSolarPeriod}">${p.label}</button>`).join('')}</div>`;
-  if (!statId) return '';
   haSolarLoad(_haSolarPeriod, statId);
   const c = _haSolarStats[_haSolarPeriod] || {};
   const body = c.rows ? hvSolarChartHtml(hvSolarTrend(_haSolarPeriod, c.rows))

@@ -407,10 +407,10 @@ button.ha-scene-more {
 .ha-solar-max { position: absolute; top: 0; left: 0; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ha-solar-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ha-solar-bars { flex: 1 1 auto; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line); }
-.ha-solar-bar, .ha-solar-prev { flex: 1 1 0; max-width: 26px; height: calc(var(--v, 0) * 100%); border-radius: 4px 4px 0 0; background: var(--accent2); }
-.ha-solar-prev { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.ha-solar-bar, .ha-solar-prev { flex: 1 1 0; max-width: 26px; height: calc(var(--v, 0) * 100%); border-radius: calc(var(--radius) / 3) calc(var(--radius) / 3) 0 0; background: var(--accent2); }
+.ha-solar-prev { background: color-mix(in srgb, var(--muted) 75%, transparent); }
 .ha-solar-x { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ha-solar-legend { display: flex; gap: 14px; margin-top: 8px; font-size: var(--text-sm); color: var(--muted); }
 .ha-solar-key { display: inline-flex; align-items: center; gap: 6px; }
-.ha-solar-key::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--accent2); }
-.ha-solar-key.is-prev::before { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+.ha-solar-key::before { content: ''; width: 10px; height: 10px; border-radius: calc(var(--radius) / 4); background: var(--accent2); }
+.ha-solar-key.is-prev::before { background: color-mix(in srgb, var(--muted) 75%, transparent); }
