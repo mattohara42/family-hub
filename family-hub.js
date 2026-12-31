@@ -8694,6 +8694,12 @@ const HA_LOOSE_ROOM = '__loose';   // the tile for devices with no room yet
 const HA_REG_MAX_AGE_MS = 10 * 60000;          // re-read areas this often while the view is open
 const HA_LIVE_RENDER_MS = 400;                 // batch a burst of state changes into one render (gentle on the Pi)
 const HA_ALL_OFF_ARM_MS = 3000;                // "All lights off" needs a second tap inside this window
+// A Home Assistant script named find_<someone>_phone (script.find_karens_phone)
+// rings that person's phone through the Home Assistant app: a strip chip runs it.
+// No other script shows. That's a display rule, not a limit: the panel's token
+// can call any service. Home Remote uses the same name rule (FIND_PHONE).
+const HA_FIND_PHONE = /^script\.find_[a-z0-9_]{1,60}_phone$/;
+const HA_RING_HOLD_MS = 15000;                 // the chip reads "Ringing" this long after a tap, so repeat taps don't stack
 
 let haReg      = null;  // { areas, floors, areaOf, skip } from haBuildRegistry(), or null
 let haRegAt    = 0;
@@ -8710,6 +8716,7 @@ let _haPlan = null;     // the last room layout: { plan, rooms }, for the sheet 
 let _haSheet = null;    // what the sheet shows: { kind: 'room', id } | { kind: 'list', list } | { kind: 'entity', id }
 let _haCamAt = 0;       // when camera stills were last fetched
 let _haLists = {};      // strip groups a chip opens in the sheet (windows, smoke and CO, each appliance)
+let _haRinging = {};    // find-my-phone script id -> when its chip was tapped (haRingPhone)
 let _haLiveNextId = 100;   // ids for haLiveSend(); 1-4 and 10 are the connect-time requests
 let _haLiveHandlers = {};  // request id → handler for its result and events
 const _haCamCaps = {};     // camera entity_id → its stream types (['web_rtc'], ['hls'], …)
@@ -8946,7 +8953,8 @@ function haShortName(name, room) {
  * Which status-strip group an entity belongs to, whatever room it's in, or ''
  * if it belongs in a room: climate, camera, door (locks, door sensors, the
  * garage door), window, safety (smoke, CO, gas, leaks: the Nest Protects),
- * appliance (LG ThinQ, grouped by device) or vacuum (the Roombas).
+ * appliance (LG ThinQ, grouped by device), vacuum (the Roombas) or phone
+ * (a find_<someone>_phone script, HA_FIND_PHONE).
  */
 function haStatusKind(id, st, reg) {
   const d = haEntityDomain(id);
@@ -8954,6 +8962,7 @@ function haStatusKind(id, st, reg) {
   if (d === 'climate') return 'climate';
   if (d === 'camera') return 'camera';
   if (d === 'vacuum') return 'vacuum';
+  if (d === 'script') return HA_FIND_PHONE.test(id) ? 'phone' : '';
   if (d === 'lock') return 'door';
   if (d === 'cover' && HA_HOUSE_COVERS.includes(dc)) return 'door';
   if (d === 'binary_sensor') {
@@ -8966,7 +8975,7 @@ function haStatusKind(id, st, reg) {
 }
 
 /**
- * Lay the house out: { status: { climate, camera, door, window, safety, appliance, vacuum },
+ * Lay the house out: { status: { climate, camera, door, window, safety, appliance, vacuum, phone },
  * floors: [{ id, name, rooms: [{ id, name, ids, scenes, temp, humid }] }], loose }.
  * `ids` are the entities to place (already filtered for hidden). Rooms keep
  * HA's area order; a room with nothing to control and no scenes is left out.
@@ -8974,7 +8983,7 @@ function haStatusKind(id, st, reg) {
  * unnamed floor.
  */
 function haRoomPlan(ids, reg, states) {
-  const status = { climate: [], camera: [], door: [], window: [], safety: [], appliance: [], vacuum: [] };
+  const status = { climate: [], camera: [], door: [], window: [], safety: [], appliance: [], vacuum: [], phone: [] };
   const loose = [];
   const byArea = {}, scenes = {};
   ids.forEach(id => {
@@ -9378,6 +9387,14 @@ function haStripHtml(s, byName, opts = {}) {
   const name = id => haEntityName(id);
   const sorted = ids => ids.slice().sort(byName);
   _haLists = {};
+
+  // Find-my-phone chips first: a tap runs the person's find_<name>_phone script (haRingPhone).
+  sorted(s.phone || []).forEach(id => {
+    const st = haAll[id] || {};
+    const ringing = st.state === 'on' || !!_haRinging[id];
+    out.push(haChip({ icon: '📱', name: name(id), value: !haIsLive(st) ? 'Offline' : ringing ? 'Ringing' : 'Tap to ring',
+      tone: !haIsLive(st) ? 'warn' : ringing ? 'on' : '', act: haIsLive(st) && !ringing ? 'ring' : '', eid: id }));
+  });
 
   if (!opts.noClimate) sorted(s.climate).forEach(id => {
     const st = haAll[id] || {};
@@ -9978,6 +9995,24 @@ function haTileCover(id, st) {
 
 // ── Actions ──
 
+/** Ring someone's phone: run their find_<name>_phone script. Only scripts with that name (HA_FIND_PHONE). */
+async function haRingPhone(id) {
+  if (!HA_FIND_PHONE.test(id || '') || _haRinging[id]) return;
+  _haRinging[id] = Date.now();
+  renderHaView();
+  try {
+    await haFetch('/api/services/script/turn_on', { method: 'POST', body: JSON.stringify({ entity_id: id }) });
+    const n = haEntityName(id);
+    showToast(`📱 ${/^find\s+/i.test(n) ? n.replace(/^find\s+/i, 'Ringing ') : 'Ringing ' + n}`, 4000);
+  } catch (e) {
+    delete _haRinging[id];
+    showToast('⚠️ ' + e.message, 5000);
+    renderHaView();
+    return;
+  }
+  setTimeout(() => { delete _haRinging[id]; renderHaView(); }, HA_RING_HOLD_MS);
+}
+
 async function haViewCall(entityId, domain, service, data = {}) {
   if (haPending[entityId]) return;
   const prev = haViewState(entityId);
@@ -10309,6 +10344,7 @@ function setupHaView() {
     if (act === 'room') { openHaSheet({ kind: 'room', id: el.dataset.area }); return; }
     if (act === 'list') { openHaSheet({ kind: 'list', list: el.dataset.list }); return; }
     if (act === 'sheet') { openHaSheet({ kind: 'entity', id: el.dataset.eid }); return; }
+    if (act === 'ring') { haRingPhone(el.dataset.eid); return; }
     if (act === 'scene') { haViewCall(el.dataset.eid, 'scene', 'turn_on'); return; }
     const tile = el.closest('[data-eid]');
     if (tile) haViewAction(act, tile.dataset.eid, el);
