@@ -4878,7 +4878,10 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
   border-radius: calc(var(--radius) + 8px);
 }
 .ha-view-body.is-compact .ha-schip-icon { font-size: 1.6rem; }
-.ha-view-body.is-compact .ha-schip-name { font-size: var(--text-md); white-space: normal; }
+.ha-view-body.is-compact .ha-schip-name {   /* two lines at most, then "…" */
+  font-size: var(--text-md); white-space: normal;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .ha-view-body.is-compact .ha-schip::after { top: 10px; right: 10px; width: 9px; height: 9px; }
 
 /* The hero band, status chips, room tiles, light buttons and scene buttons
@@ -6676,7 +6679,7 @@ html.wall-display .week-day-num { width: 32px; height: 32px; }
 /* Home view room tiles on the panel: bigger buttons and badges while the
    rooms fit one screen (a tight, scrolling grid keeps the regular sizes). */
 html.wall-display .ha-roomgrid:not(.is-tight) :is(.ha-lpill, .ha-lpill-more) { height: 44px; font-size: var(--text-md); padding-inline: 12px 14px; }
-html.wall-display .ha-roomgrid:not(.is-tight) .ha-scene { font-size: var(--text-md); padding: 8px 14px; }
+html.wall-display .ha-roomgrid:not(.is-tight) :is(.ha-scene, button.ha-scene-more) { font-size: var(--text-md); padding: 8px 14px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-scenes { max-height: 46px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile.no-pills .ha-rtile-scenes { max-height: 98px; min-height: 44px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-power { width: 60px; height: 60px; }

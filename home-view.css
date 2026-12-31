@@ -112,8 +112,8 @@ button.ha-schip { cursor: pointer; }
 html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
 .ha-schip-icon { font-size: 1.25rem; line-height: 1; }
 .ha-schip-text { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
-.ha-schip-name { font-size: var(--text-sm); font-weight: var(--weight-semi); white-space: nowrap; }
-.ha-schip-value { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ha-schip-name { font-size: var(--text-sm); font-weight: var(--weight-semi); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ha-schip-value { font-size: var(--text-sm); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .ha-schip::after {           /* status dot */
   content: '';
   position: absolute; top: 7px; right: 7px;
@@ -213,7 +213,7 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   color: var(--room-ink, var(--bg));
 }
 .ha-rtile-titles { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.2; }
-.ha-rtile-head { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ha-rtile-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; row-gap: 0; min-width: 0; }
 .ha-rtile-name {
   flex: 1 0 auto;
   max-width: 100%;
@@ -223,9 +223,10 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
 }
 .ha-rtile.has-on .ha-rtile-name { font-weight: var(--weight-bold); }
 .ha-rtile.is-wide .ha-rtile-name { font-size: var(--text-xl); }
-/* When the name and the temperature don't both fit, the temperature gives way. */
+/* When the name and the temperature don't both fit on one line, the
+   temperature moves under the name; only past that does it shorten. */
 .ha-rtile-meta {
-  flex: 0 100 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -283,7 +284,7 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   border-radius: 50%;
   background: color-mix(in srgb, var(--muted) 45%, transparent);
 }
-.ha-lpill { max-width: 100%; overflow: hidden; }
+.ha-lpill { max-width: min(100%, 16em); overflow: hidden; }   /* a long light name ends in "…" */
 .ha-lpill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ha-lpill-more { padding: 0 12px; font-weight: var(--weight-semi); }
 /* On a lit tile the buttons are glass over the room's color. */
@@ -318,6 +319,9 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
   cursor: pointer;
   touch-action: manipulation;
   white-space: nowrap;
+  max-width: 100%;            /* a long scene name ends in "…" rather than running off the tile */
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .ha-scene.active {
   background: var(--control-active-bg);
@@ -338,24 +342,38 @@ html:not(.touch-input) .ha-rtile:hover { border-color: var(--accent); }
 }
 html:not(.touch-input) .ha-scene:hover:not(.active) { border-color: var(--accent); }
 /* A room's fans: a summer or winter switch, then chips in the scene chips'
-   style (Off, Low, Medium, High), in one row that scrolls sideways when the
-   tile is narrow, so the switch always shows. With no light buttons, the row
-   sits in the bottom row in their place. */
+   style (Off, Low, Medium, High), on one line. When the tile is too narrow,
+   hvFitScenes() hides speeds from the end behind a "+N", as it does scenes;
+   the switch always shows. With no light buttons, the row sits in the bottom
+   row in their place. */
 .ha-rtile-fans { flex: 1 1 auto; min-width: 0; align-self: flex-end; }
-.ha-rtile-fan { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; overflow-x: auto; scrollbar-width: none; }
-.ha-rtile-fan::-webkit-scrollbar { display: none; }
+.ha-rtile-fan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; flex: 0 0 auto; overflow: hidden; }
 .ha-rtile-fan .ha-scene { flex: 0 0 auto; }
 .ha-rtile-fan .ha-scene:disabled { opacity: .5; cursor: default; }
 .ha-fan-name { flex: 0 0 auto; font-size: var(--text-sm); font-weight: var(--weight-semi); }
 .ha-fan-season { display: inline-flex; align-items: center; gap: 5px; }
 .ha-fan-season .ic { width: 15px; height: 15px; }
+/* "+N": what didn't fit in a row of scenes or fan speeds, shaped like the
+   chips around it so every row ends the same way. A tap opens the room. */
 .ha-scene-more { align-self: center; color: var(--muted); font-size: var(--text-sm); }
-button.ha-scene-more { background: none; border: 0; padding: 4px 6px; font: inherit; font-size: var(--text-sm); cursor: pointer; touch-action: manipulation; }
+button.ha-scene-more {
+  flex: 0 0 auto;
+  background: none;
+  border: 1px solid var(--control-border);
+  border-radius: var(--chip-radius);
+  padding: 7px 12px;
+  font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semi);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer; touch-action: manipulation;
+}
+.ha-scene-more[hidden] { display: none; }
+.ha-rtile.has-on button.ha-scene-more { border-color: color-mix(in srgb, var(--room-ink, var(--bg)) 35%, transparent); }
 /* A room with no light buttons gives its scenes a second row. */
 /* The scenes give way first on a short tile, so the power button below them
    always shows; hvFitScenes() then measures the smaller row. */
 .ha-rtile.no-pills .ha-rtile-scenes { max-height: 82px; flex: 0 1 auto; min-height: 36px; }
-.ha-rtile.no-pills .ha-rtile-foot { flex: 0 0 auto; }
+.ha-rtile.no-pills .ha-rtile-foot { flex: 0 0 auto; margin-top: auto; }   /* power at the bottom right, like every full tile */
 .ha-rtile.has-on .ha-scene-more { color: inherit; }
 .ha-rtile-power {
   flex: 0 0 auto;

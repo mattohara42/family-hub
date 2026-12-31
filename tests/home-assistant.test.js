@@ -802,3 +802,17 @@ test("haCamAgo: how old a camera column picture is", () => {
   a.equal(haCamAgo(now + 60000, now), 'Just now');   // a clock a little ahead never reads as the future
   a.ok(/Dec/.test(haCamAgo(now - 4 * 86400000, now)));
 });
+
+test("hvFitRow: hides from the end behind +N, never a kept button", () => {
+  const { hvFitRow } = require('../home-view.js');
+  const mk = n => Array.from({ length: n }, (_, i) => ({ hidden: false, i, keep: i === 0 }));
+  // A row with room for three buttons (the +N counts as one once it shows).
+  const run = (items, room) => {
+    const more = { hidden: true, textContent: '' };
+    hvFitRow(items, more, () => items.filter(x => !x.hidden).length + (more.hidden ? 0 : 1) > room, x => x.keep);
+    return { shown: items.filter(x => !x.hidden).map(x => x.i), more: more.hidden ? '' : more.textContent };
+  };
+  a.deepEqual(run(mk(3), 3), { shown: [0, 1, 2], more: '' });
+  a.deepEqual(run(mk(5), 3), { shown: [0, 1], more: '+3' });
+  a.deepEqual(run(mk(3), 1), { shown: [0], more: '+2' });   // the summer or winter switch stays
+});
