@@ -211,7 +211,8 @@ function hvRoomTileHtml(t) {
   };
   const fanRows = (t.fans || []).map(f => `<div class="ha-rtile-fan" data-eid="${hvEsc(f.id)}" role="group" aria-label="${hvEsc(f.name)}">${
     f.named ? `<span class="ha-fan-name">${hvEsc(f.name)}</span>` : ''}${seasonChips(f)}${
-    (f.chips || []).map(c => `<button class="ha-scene${c.active ? ' active' : ''}" data-act="${hvEsc(c.act)}"${c.pct != null ? ` data-pct="${Number(c.pct)}"` : ''} aria-pressed="${!!c.active}"${f.live ? '' : ' disabled'}>${hvEsc(c.label)}</button>`).join('')}</div>`).join('');
+    (f.chips || []).map(c => `<button class="ha-scene${c.active ? ' active' : ''}" data-act="${hvEsc(c.act)}"${c.pct != null ? ` data-pct="${Number(c.pct)}"` : ''} aria-pressed="${!!c.active}"${f.live ? '' : ' disabled'}>${hvEsc(c.label)}</button>`).join('')}${
+    `<button class="ha-scene-more" data-act="room" data-area="${hvEsc(t.id)}" hidden>+0</button>`}</div>`).join('');
   const pillLights = t.pills ? lights.filter(l => t.pills.includes(l.id)) : lights;
   const noPills = !pillLights.length;
   const pills = pillLights.map(l =>
@@ -377,8 +378,29 @@ function hvSolarDetail({ watts, todayKwh, lifetimeKwh, peakW, live, inverters })
 }
 
 /**
- * Hide the light buttons that don't fit their tile and count them in its "+N"
- * button. Needs layout: call it after drawing and on resize.
+ * The one rule every row of buttons on a room tile follows when the tile is
+ * too small for it: hide buttons from the end until the rest fit, and show the
+ * row's "+N" button in their place (it opens the room's sheet, which has them
+ * all). `over()` says whether the row still overflows; `keep` buttons never
+ * hide (a fan's summer or winter switch).
+ */
+function hvFitRow(items, more, over, keep = () => false) {
+  items.forEach(el => { el.hidden = false; });
+  if (more) more.hidden = true;
+  if (!over()) return;
+  let hidden = 0;
+  if (more) more.hidden = false;
+  for (let i = items.length - 1; i >= 0 && over(); i--) {
+    if (keep(items[i])) continue;
+    items[i].hidden = true;
+    hidden++;
+    if (more) more.textContent = `+${hidden}`;
+  }
+}
+
+/**
+ * Fit each tile's light buttons into their row (hvFitRow()). Needs layout:
+ * call it after drawing and on resize.
  */
 function hvFitLightPills(root) {
   (root || document).querySelectorAll('.ha-rtile-lights').forEach(box => {
@@ -389,26 +411,18 @@ function hvFitLightPills(root) {
     if (!box.clientHeight) return;
     // The row is bottom-aligned, so buttons that don't fit spill out of its
     // top, where scrollHeight doesn't count them: check where each one sits.
-    const over = () => {
+    hvFitRow(pills, more, () => {
       if (box.scrollHeight > box.clientHeight + 1) return true;
       const top = box.getBoundingClientRect().top;
       return [...box.children].some(el => !el.hidden && el.getBoundingClientRect().top < top - 1);
-    };
-    if (!over()) return;
-    let hidden = 0;
-    if (more) more.hidden = false;
-    for (let i = pills.length - 1; i >= 0 && over(); i--) {
-      pills[i].hidden = true;
-      hidden++;
-      if (more) more.textContent = `+${hidden}`;
-    }
+    });
   });
 }
 
 /**
- * Fit each tile's scenes into their row: hide the ones that spill out of it,
- * from the end, and show the "+N" button (it opens the room's sheet, which has
- * them all). Needs layout, so call it after drawing, as hvFitLightPills().
+ * Fit each tile's scenes into their rows, and each fan's chips into one line,
+ * by the same rule (hvFitRow()). Needs layout, so call it after drawing, as
+ * hvFitLightPills().
  */
 function hvFitScenes(root) {
   (root || document).querySelectorAll('.ha-rtile-scenes').forEach(box => {
@@ -417,26 +431,31 @@ function hvFitScenes(root) {
     chips.forEach(c => { c.hidden = false; });
     if (more) more.hidden = true;
     if (!box.clientHeight) return;
-    const over = () => {
+    hvFitRow(chips, more, () => {
       if (box.scrollHeight > box.clientHeight + 1) return true;
       const bottom = box.getBoundingClientRect().bottom;
       return [...box.children].some(el => !el.hidden && el.getBoundingClientRect().bottom > bottom + 1);
-    };
-    if (!over()) return;
-    let hidden = 0;
-    if (more) more.hidden = false;
-    for (let i = chips.length - 1; i >= 0 && over(); i--) {
-      chips[i].hidden = true;
-      hidden++;
-      if (more) more.textContent = `+${hidden}`;
-    }
+    });
+  });
+  (root || document).querySelectorAll('.ha-rtile-fan').forEach(row => {
+    const chips = [...row.querySelectorAll('.ha-scene')];
+    const more = row.querySelector('.ha-scene-more');
+    if (!row.clientWidth) { chips.forEach(c => { c.hidden = false; }); if (more) more.hidden = true; return; }
+    // One line: anything that wrapped below the first button, or past the row's end, is over.
+    hvFitRow(chips, more, () => {
+      const shown = [...row.children].filter(el => !el.hidden);
+      if (!shown.length) return false;
+      const r = row.getBoundingClientRect();
+      const top = shown[0].getBoundingClientRect().top;
+      return shown.some(el => { const b = el.getBoundingClientRect(); return b.top > top + 4 || b.right > r.right + 1; });
+    }, el => el.classList.contains('ha-fan-season'));
   });
 }
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
-    hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes,
+    hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes, hvFitRow,
     HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
   };
 }

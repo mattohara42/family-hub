@@ -780,3 +780,39 @@ test("hvSolarText: power by day, today's total after dark, offline when the read
   const html = hvHeroSolarHtml(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }));
   a.ok(html.includes('has-on') && html.includes('data-act="solar"') && html.includes('aria-label="Solar: 2.4 kW, Producing now, 6.4 kWh today. Show details"') && html.includes('2.4<span class="ha-hero-unit">kW</span>'));
 });
+
+/** "Just now", "4 min ago", "2 hr ago", "Yesterday" or a date: how old a camera picture is. */
+function haCamAgo(at, now = Date.now()) {
+  const mins = Math.max(0, Math.round((now - at) / 60000));
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return mins + ' min ago';
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return hrs + ' hr ago';
+  if (hrs < 48) return 'Yesterday';
+  return new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+test("haCamAgo: how old a camera column picture is", () => {
+  const now = Date.UTC(2026, 11, 31, 15, 0);
+  a.equal(haCamAgo(now - 20 * 1000, now), 'Just now');
+  a.equal(haCamAgo(now - 4 * 60000, now), '4 min ago');
+  a.equal(haCamAgo(now - 59 * 60000, now), '59 min ago');
+  a.equal(haCamAgo(now - 2 * 3600000, now), '2 hr ago');
+  a.equal(haCamAgo(now - 30 * 3600000, now), 'Yesterday');
+  a.equal(haCamAgo(now + 60000, now), 'Just now');   // a clock a little ahead never reads as the future
+  a.ok(/Dec/.test(haCamAgo(now - 4 * 86400000, now)));
+});
+
+test("hvFitRow: hides from the end behind +N, never a kept button", () => {
+  const { hvFitRow } = require('../home-view.js');
+  const mk = n => Array.from({ length: n }, (_, i) => ({ hidden: false, i, keep: i === 0 }));
+  // A row with room for three buttons (the +N counts as one once it shows).
+  const run = (items, room) => {
+    const more = { hidden: true, textContent: '' };
+    hvFitRow(items, more, () => items.filter(x => !x.hidden).length + (more.hidden ? 0 : 1) > room, x => x.keep);
+    return { shown: items.filter(x => !x.hidden).map(x => x.i), more: more.hidden ? '' : more.textContent };
+  };
+  a.deepEqual(run(mk(3), 3), { shown: [0, 1, 2], more: '' });
+  a.deepEqual(run(mk(5), 3), { shown: [0, 1], more: '+3' });
+  a.deepEqual(run(mk(3), 1), { shown: [0], more: '+2' });   // the summer or winter switch stays
+});

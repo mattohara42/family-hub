@@ -4878,7 +4878,10 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
   border-radius: calc(var(--radius) + 8px);
 }
 .ha-view-body.is-compact .ha-schip-icon { font-size: 1.6rem; }
-.ha-view-body.is-compact .ha-schip-name { font-size: var(--text-md); white-space: normal; }
+.ha-view-body.is-compact .ha-schip-name {   /* two lines at most, then "…" */
+  font-size: var(--text-md); white-space: normal;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .ha-view-body.is-compact .ha-schip::after { top: 10px; right: 10px; width: 9px; height: 9px; }
 
 /* The hero band, status chips, room tiles, light buttons and scene buttons
@@ -4903,6 +4906,69 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
   overscroll-behavior: contain;
 }
 .ha-roomgrid.is-tight .ha-rtile:not(.is-compact) { grid-row: span 2; }
+
+/* Cameras: a column of pictures down the right, beside the rooms. Its width
+   follows the room area's height so three 16:9 pictures fill it top to bottom
+   (container units), but it never takes more than a quarter of the width;
+   past that the pictures crop at the sides. A tap opens the camera live. */
+.ha-mainrow {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: 14px;
+  container-type: size;
+}
+.ha-mainrow > .ha-roomgrid { flex: 1 1 auto; min-width: 0; }
+.ha-camcol {
+  flex: 0 0 300px;
+  flex-basis: min(calc((100cqh - 28px) / 3 * 16 / 9), 25%);
+  min-width: 200px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ha-camtile {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 110px;
+  padding: 0;
+  overflow: hidden;
+  background: var(--well-bg);
+  border: var(--card-border-width, 1px) solid var(--card-border);
+  border-radius: calc(var(--radius) + 8px);
+  box-shadow: var(--card-shadow);
+  color: #fff;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ha-camtile-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.ha-camtile.no-pic .ha-camtile-img { display: none; }
+.ha-camtile.is-offline .ha-camtile-img { filter: grayscale(1); opacity: .5; }
+.ha-camtile-cap {               /* name and age over a dark fade at the bottom */
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 26px 14px 10px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .62));
+  line-height: 1.2;
+}
+.ha-camtile-name { font-size: var(--text-md); font-weight: var(--weight-semi); }
+.ha-camtile-when { font-size: var(--text-sm); opacity: .85; font-variant-numeric: tabular-nums; }
+.ha-camtile.no-pic .ha-camtile-cap { background: none; color: var(--text); }
+.ha-camtile.no-pic .ha-camtile-when { color: var(--muted); opacity: 1; }
+.ha-camtile-play {
+  position: absolute; top: 10px; right: 10px;
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(0, 0, 0, .45);
+  color: #fff;
+}
+.ha-camtile-play .ic { width: 18px; height: 18px; }
+html:not(.touch-input) .ha-camtile:hover { border-color: var(--accent); }
 
 /* The sheet: one room, a strip group or one device, over the room grid */
 .ha-sheet {
@@ -6613,7 +6679,7 @@ html.wall-display .week-day-num { width: 32px; height: 32px; }
 /* Home view room tiles on the panel: bigger buttons and badges while the
    rooms fit one screen (a tight, scrolling grid keeps the regular sizes). */
 html.wall-display .ha-roomgrid:not(.is-tight) :is(.ha-lpill, .ha-lpill-more) { height: 44px; font-size: var(--text-md); padding-inline: 12px 14px; }
-html.wall-display .ha-roomgrid:not(.is-tight) .ha-scene { font-size: var(--text-md); padding: 8px 14px; }
+html.wall-display .ha-roomgrid:not(.is-tight) :is(.ha-scene, button.ha-scene-more) { font-size: var(--text-md); padding: 8px 14px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-scenes { max-height: 46px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile.no-pills .ha-rtile-scenes { max-height: 98px; min-height: 44px; }
 html.wall-display .ha-roomgrid:not(.is-tight) .ha-rtile-power { width: 60px; height: 60px; }
@@ -6796,6 +6862,9 @@ html.wall-display .assistant-confirm-actions .btn { min-width: 88px; min-height:
     padding-bottom: 2px;
   }
   .ha-schip, .ha-view-body.is-compact .ha-schip { flex: 0 0 auto; min-width: 0; min-height: 48px; }
+  .ha-mainrow { flex: 0 0 auto; flex-direction: column; container-type: normal; gap: 12px; }
+  .ha-camcol { flex: 0 0 auto; flex-direction: row; min-width: 0; overflow-x: auto; overflow-y: hidden; gap: 10px; }
+  .ha-camtile { flex: 0 0 min(78%, 320px); aspect-ratio: 16 / 9; min-height: 0; }
   .ha-roomgrid, .ha-roomgrid.is-tight {
     flex: 0 0 auto;
     overflow: visible;
