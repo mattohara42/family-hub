@@ -462,6 +462,18 @@ button.ha-scene-more {
 .ha-solar-now-big { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
 .ha-solar-now-big.is-word { font-family: var(--font-body); font-weight: var(--weight-semi); }
 .ha-solar-now-sub { color: var(--muted); font-size: var(--text-md); }
+/* The roof: each panel where it sits, filled from the bottom by what it makes now. */
+.ha-roof { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 22px; margin-bottom: 14px; }
+.ha-roof-group { flex: 0 0 auto; }
+.ha-roof-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: var(--text-sm); }
+.ha-roof-name { color: var(--muted); }
+.ha-roof-w { font-weight: var(--weight-semi); font-variant-numeric: tabular-nums; }
+.ha-roof-panels { position: relative; width: calc(var(--cols) * 38px); height: calc(var(--rows) * 50px); }
+.ha-roof-panel { position: absolute; left: calc(var(--x) * 38px); top: calc(var(--y) * 50px); width: 34px; height: 46px; display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: calc(var(--radius) / 4); background: var(--well-bg, var(--surface-lo)); }
+.ha-roof-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--f, 0) * 100%); min-height: 2px; background: color-mix(in srgb, var(--accent2) 75%, transparent); }
+.ha-roof-pw { position: relative; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.ha-roof-panel.is-off { border-style: dashed; color: var(--muted); }
+.ha-roof-panel.is-off .ha-roof-fill { display: none; }
 .sky-sun { fill: var(--accent2); }
 .sky-ray { stroke: var(--accent2); stroke-width: 3; stroke-linecap: round; }
 .sky-moon { fill: color-mix(in srgb, var(--text) 80%, transparent); }

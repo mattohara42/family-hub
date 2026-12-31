@@ -456,6 +456,91 @@ function hvSolarNowHtml(sky, text) {
     text.sub ? `<div class="ha-solar-now-sub">${hvEsc(text.sub)}</div>` : ''}</div></div>`;
 }
 
+// ── Solar roof ──
+
+// A diagram of the roof for the solar sheet's Now tab: each panel where it
+// sits, filled from the bottom by what it makes now, as the APsystems app
+// draws it. Where the panels sit and which inverter channel runs each one is
+// house data, so it lives in each app's own settings (Home Remote's
+// config.json, the Hub's Settings, Home Assistant tab), never in the code:
+// { "panelW": 350, "groups": [{ "name": "Over the sunroom",
+//   "panels": [{ "x": 0, "y": 0, "id": "sensor.<…>_power_ch_1" }, …] }, …] }.
+// x and y count panels from the group's top left, in halves for a staggered row.
+// panelW is the watts that fill a panel to the top (350 if left out).
+const HV_ROOF_CHANNEL = /^sensor\.[a-z0-9_]{1,100}_power_ch_\d{1,2}$/;
+
+/** A roof layout, checked: { panelW, groups }. Throws an Error that says what's wrong. */
+function hvSolarRoofParse(value) {
+  let raw = value;
+  if (typeof value === 'string') {
+    if (!value.trim()) return null;
+    try { raw = JSON.parse(value); } catch { throw new Error("The roof layout isn't valid JSON."); }
+  }
+  if (raw == null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw) || !Array.isArray(raw.groups) || !raw.groups.length || raw.groups.length > 8) {
+    throw new Error('The roof layout needs "groups": a list of 1 to 8 roof sections.');
+  }
+  const panelW = raw.panelW == null ? 350 : raw.panelW;
+  if (!Number.isInteger(panelW) || panelW < 50 || panelW > 1000) throw new Error('"panelW" must be a whole number of watts from 50 to 1000.');
+  let count = 0;
+  const groups = raw.groups.map((g, gi) => {
+    const where = `Roof section ${gi + 1}`;
+    if (!g || typeof g !== 'object' || typeof g.name !== 'string' || !g.name.trim() || g.name.trim().length > 40) throw new Error(`${where} needs a "name" of up to 40 characters.`);
+    if (!Array.isArray(g.panels) || !g.panels.length || g.panels.length > 60) throw new Error(`${where} needs "panels": a list of 1 to 60.`);
+    count += g.panels.length;
+    const panels = g.panels.map((p, pi) => {
+      const ok = n => typeof n === 'number' && Number.isFinite(n) && n >= -1 && n <= 40;
+      if (!p || typeof p !== 'object' || !ok(p.x) || !ok(p.y)) throw new Error(`${where}, panel ${pi + 1}: "x" and "y" must be numbers from 0 to 40.`);
+      if (typeof p.id !== 'string' || !HV_ROOF_CHANNEL.test(p.id)) throw new Error(`${where}, panel ${pi + 1}: "id" must be an inverter channel's power sensor, like sensor.inverter_1_power_ch_1.`);
+      return { x: Math.round(p.x * 2) / 2, y: Math.round(p.y * 2) / 2, id: p.id };
+    });
+    return { name: g.name.trim(), panels };
+  });
+  if (count > 200) throw new Error('The roof layout has more than 200 panels.');
+  return { panelW, groups };
+}
+
+/**
+ * The roof now: { panelW, groups: [{ name, watts, cols, rows, panels: [{ x,
+ * y, watts }] }] }. wattsOf(id) gives a channel's power now, or null when it
+ * doesn't answer; a section's watts adds up the panels that do.
+ */
+function hvSolarRoofModel(layout, wattsOf) {
+  if (!layout) return null;
+  return {
+    panelW: layout.panelW,
+    groups: layout.groups.map(g => {
+      const x0 = Math.min(...g.panels.map(p => p.x)), y0 = Math.min(...g.panels.map(p => p.y));
+      const panels = g.panels.map(p => {
+        const w = wattsOf(p.id);
+        return { x: p.x - x0, y: p.y - y0, watts: w != null && Number.isFinite(w) ? Math.max(0, Math.round(w)) : null };
+      });
+      const read = panels.filter(p => p.watts != null);
+      return {
+        name: g.name, watts: read.length ? read.reduce((t, p) => t + p.watts, 0) : null,
+        cols: Math.max(...panels.map(p => p.x)) + 1, rows: Math.max(...panels.map(p => p.y)) + 1, panels,
+      };
+    }),
+  };
+}
+
+/** How full a panel is, 0 to 1 of panelW, or null with no reading. */
+function hvSolarRoofFill(model, p) {
+  return p.watts == null ? null : Math.min(1, p.watts / model.panelW);
+}
+
+/** The roof as markup for home-view.css (Home Remote builds the same with h()). */
+function hvSolarRoofHtml(model) {
+  if (!model) return '';
+  return `<div class="ha-roof" role="group" aria-label="Each panel now">${model.groups.map(g =>
+    `<div class="ha-roof-group"><div class="ha-roof-head"><span class="ha-roof-name">${hvEsc(g.name)}</span>${
+      g.watts != null ? `<span class="ha-roof-w">${hvEsc(hvSolarPower(g.watts))}</span>` : ''}</div><div class="ha-roof-panels" style="--cols: ${g.cols}; --rows: ${g.rows}">${
+      g.panels.map(p => {
+        const f = hvSolarRoofFill(model, p);
+        return `<div class="ha-roof-panel${f == null ? ' is-off' : ''}" style="--x: ${p.x}; --y: ${p.y}${f != null ? `; --f: ${f.toFixed(3)}` : ''}" title="${hvEsc(p.watts != null ? hvSolarPower(p.watts) : 'No reading')}"><span class="ha-roof-fill"></span><span class="ha-roof-pw">${p.watts != null ? p.watts : '–'}</span></div>`;
+      }).join('')}</div></div>`).join('')}</div>`;
+}
+
 // ── Solar trends ──
 
 // The solar sheet's charts: what the panels made by day, week, month and
@@ -762,5 +847,6 @@ if (typeof module !== 'undefined' && module.exports) {
     HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
     HV_SOLAR_PERIODS, HV_SOLAR_VIEWS, hvSolarWindow, hvSolarTrend, hvSolarHeights, hvSolarChartHtml, hvSolarTip, hvSolarBarClass, hvSolarVs,
     HV_SKY_WORDS, HV_SKY_PARTS, hvSolarSky, hvSkySvg, hvSolarNowText, hvSolarNowHtml,
+    HV_ROOF_CHANNEL, hvSolarRoofParse, hvSolarRoofModel, hvSolarRoofFill, hvSolarRoofHtml,
   };
 }

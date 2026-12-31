@@ -9668,6 +9668,17 @@ function haSolarNowLead(ids, s, live) {
 }
 
 /**
+ * The roof diagram, when Settings has a roof layout (haConfig.solarRoof, which
+ * says where each panel sits and which inverter channel runs it). A layout
+ * that no longer checks out draws nothing rather than a wrong roof.
+ */
+function haSolarRoofHtml() {
+  let layout = null;
+  try { layout = hvSolarRoofParse(haConfig.solarRoof); } catch { return ''; }
+  return hvSolarRoofHtml(hvSolarRoofModel(layout, id => (haIsLive(haAll[id]) ? haNum(id) : null)));
+}
+
+/**
  * The solar sheet: { now, html } for the line under its title and its body
  * (home-view.js hvSolarDetail). The Now tab has the totals and each inverter;
  * the trend tabs have only their chart.
@@ -9685,7 +9696,7 @@ function haSolarSheet(ids) {
     const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), lifetimeKwh: haNum(s.lifetime), peakW: haNum(s.peak), live, inverters });
     const rows = list => `<div class="ha-solar-rows">${list.map(r =>
       `<div class="ha-solar-row"><span class="ha-solar-label">${esc(r.label || r.name)}</span><span class="ha-solar-value">${esc(r.value)}</span></div>`).join('')}</div>`;
-    const html = haSolarTabsHtml(statId) + haSolarNowLead(ids, s, live)
+    const html = haSolarTabsHtml(statId) + haSolarNowLead(ids, s, live) + haSolarRoofHtml()
       + (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
       + (d.inverters.length ? `<h4 class="ha-solar-group">Each inverter, now</h4>${rows(d.inverters)}` : '')
       + (!d.totals.length && !d.inverters.length ? '<p class="ha-view-hint">Home Assistant shares nothing more about the panels yet.</p>' : '');
@@ -16730,6 +16741,8 @@ function openSettings() {
   renderEggFranchiseChips();
   document.getElementById('haBaseUrl').value    = haConfig.baseUrl || '';
   document.getElementById('haTokenInput').value = haToken;
+  const roofEl = document.getElementById('haSolarRoof');
+  if (roofEl) roofEl.value = haConfig.solarRoof ? JSON.stringify(haConfig.solarRoof, null, 2) : '';
   document.getElementById('haTestResult').textContent = '';
   document.getElementById('haTestResult').className   = 'ha-test';
   renderHaEntitySettings();
@@ -16897,6 +16910,15 @@ function saveSettings() {
     if (error) haUrlError = error;
     else if (url !== haConfig.baseUrl) { haConfig.baseUrl = url; haSaveConfig(); }
   }
+  // The solar roof layout: refused rather than saved when it doesn't check out, like the URL.
+  const roofEl = document.getElementById('haSolarRoof');
+  let haRoofError = '';
+  if (roofEl) {
+    try {
+      const layout = hvSolarRoofParse(roofEl.value);
+      if (JSON.stringify(layout) !== JSON.stringify(haConfig.solarRoof || null)) { haConfig.solarRoof = layout; haSaveConfig(); }
+    } catch (e) { haRoofError = e.message; }
+  }
   const haTokenEl = document.getElementById('haTokenInput');
   if (haTokenEl) {
     haToken = (haTokenEl.value || '').trim();
@@ -16906,6 +16928,7 @@ function saveSettings() {
   closeSettings();
   if (paletteChanged) refreshCalPalette();
   if (haUrlError) showToast('⚠️ Home Assistant URL not saved: ' + haUrlError, 6000);
+  if (haRoofError) showToast('⚠️ Solar roof layout not saved: ' + haRoofError, 6000);
   startHaPolling();
   injectLocalEvents();
   renderCurrentView();

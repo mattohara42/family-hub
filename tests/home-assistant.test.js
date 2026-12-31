@@ -869,6 +869,28 @@ test("hvSolarTrend: every chart from daily rows, beside a year earlier, with mis
   a.equal(hvSolarVs(5, 0, 'x'), '');
 });
 
+test("hvSolarRoofParse and hvSolarRoofHtml: a checked layout, each panel filled by its output", () => {
+  const { hvSolarRoofParse, hvSolarRoofModel, hvSolarRoofHtml } = require('../home-view.js');
+  const layout = hvSolarRoofParse(JSON.stringify({ groups: [{ name: ' Over the garage ', panels: [
+    { x: 1, y: 0.5, id: 'sensor.inverter_1_power_ch_1' }, { x: 2, y: 1.5, id: 'sensor.inverter_1_power_ch_2' }, { x: 3, y: 1.26, id: 'sensor.inverter_2_power_ch_1' }] }] }));
+  a.equal(layout.panelW, 350);
+  a.equal(layout.groups[0].name, 'Over the garage');
+  a.equal(layout.groups[0].panels[2].y, 1.5);   // halves only
+  a.equal(hvSolarRoofParse(''), null);
+  a.throws(() => hvSolarRoofParse('{'), /valid JSON/);
+  a.throws(() => hvSolarRoofParse({ groups: [] }), /1 to 8/);
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'light.kitchen' }] }] }), /inverter channel/);
+  a.throws(() => hvSolarRoofParse({ panelW: 5, groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /panelW/);
+  const watts = { 'sensor.inverter_1_power_ch_1': 175, 'sensor.inverter_1_power_ch_2': 400.4 };
+  const model = hvSolarRoofModel(layout, id => watts[id] ?? null);
+  a.deepEqual(model.groups[0], { name: 'Over the garage', watts: 575, cols: 3, rows: 2,
+    panels: [{ x: 0, y: 0, watts: 175 }, { x: 1, y: 1, watts: 400 }, { x: 2, y: 1, watts: null }] });
+  const html = hvSolarRoofHtml(model);
+  a.ok(html.includes('--f: 0.500') && html.includes('--f: 1.000') && html.includes('is-off') && html.includes('575 W'));
+  const evil = hvSolarRoofModel(hvSolarRoofParse({ groups: [{ name: '<img src=x>', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }] }] }), () => 1);
+  a.ok(!hvSolarRoofHtml(evil).includes('<img'));
+});
+
 test("hvSolarSky: a fixed picture for the weather, and the Now tab's words", () => {
   const { hvSolarSky, hvSkySvg, hvSolarNowText } = require('../home-view.js');
   const pour = hvSolarSky('pouring', true, true);
