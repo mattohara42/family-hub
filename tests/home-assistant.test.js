@@ -725,3 +725,45 @@ test('haHsRgb and haKelvinRgb: swatch colors', () => {
   const warm = haKelvinRgb(2200), cool = haKelvinRgb(6500);
   a.ok(warm[2] < 120 && cool[2] > 240);
 });
+
+// Solar: home-view.js, shared with Home Remote
+const { hvSolarIds, hvSolarText, hvHeroSolarHtml, hvSolarDetail } = require('../home-view.js');
+
+test("hvSolarIds: the ECU's sensors and each inverter's channels, never another integration's", () => {
+  const pl = { 'sensor.ecu_1_current_power': 'apsystems_ecu_reader', 'sensor.ecu_1_today_energy': 'apsystems_ecu_reader',
+    'sensor.ecu_1_lifetime_energy': 'apsystems_ecu_reader', 'sensor.ecu_1_lifetime_maximum_power': 'apsystems_ecu_reader',
+    'sensor.inverter_8_power_ch_1': 'apsystems_ecu_reader', 'sensor.inverter_8_power_ch_2': 'apsystems_ecu_reader',
+    'sensor.inverter_8_temperature': 'apsystems_ecu_reader', 'sensor.lamp_current_power': 'tplink' };
+  const dev = { 'sensor.inverter_8_power_ch_1': 'd8', 'sensor.inverter_8_power_ch_2': 'd8' };
+  a.deepEqual(hvSolarIds(Object.keys(pl), id => pl[id], id => dev[id]), {
+    power: 'sensor.ecu_1_current_power', today: 'sensor.ecu_1_today_energy',
+    lifetime: 'sensor.ecu_1_lifetime_energy', peak: 'sensor.ecu_1_lifetime_maximum_power',
+    inverters: [{ device: 'd8', channels: ['sensor.inverter_8_power_ch_1', 'sensor.inverter_8_power_ch_2'] }],
+  });
+  a.deepEqual(hvSolarIds(['sensor.lamp_current_power'], id => pl[id]), { power: '', today: '', lifetime: '', peak: '', inverters: [] });
+});
+
+test("hvSolarDetail: totals and each inverter for the solar sheet", () => {
+  const d = hvSolarDetail({ watts: 2350, todayKwh: 6.42, lifetimeKwh: 18234.5, peakW: 5210, live: true,
+    inverters: [{ name: 'Inverter 10', watts: null }, { name: 'Inverter 9', watts: 1175 }] });
+  a.equal(d.now, 'Producing 2.4 kW now');
+  a.deepEqual(d.totals, [{ label: 'Today', value: '6.4 kWh' }, { label: 'Lifetime', value: '18,235 kWh' }, { label: 'Best output so far', value: '5.2 kW' }]);
+  a.deepEqual(d.inverters, [{ name: 'Inverter 9', value: '1.2 kW' }, { name: 'Inverter 10', value: 'Offline' }]);
+  a.equal(hvSolarDetail({ watts: 0, todayKwh: 3, live: true }).now, 'Not producing now');
+  a.deepEqual(hvSolarDetail({ watts: 0, todayKwh: 3, live: true, inverters: [{ name: 'Inverter 1', watts: null }] }).inverters, [{ name: 'Inverter 1', value: 'No reading' }]);
+  a.equal(hvSolarDetail({ watts: null, todayKwh: 3, live: true }).now, '');
+  a.equal(hvSolarDetail({ watts: null, todayKwh: null, live: false }).now, 'Offline');
+});
+
+test("hvSolarText: power by day, today's total after dark, offline when the reader is down", () => {
+  a.deepEqual(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }), { producing: true, big: '2.4', unit: 'kW', sub: ['Producing now', '6.4 kWh today'] });
+  a.deepEqual(hvSolarText({ watts: 640, todayKwh: null, live: true }), { producing: true, big: '640', unit: 'W', sub: ['Producing now'] });
+  a.deepEqual(hvSolarText({ watts: 0, todayKwh: 18.27, live: true }), { producing: false, big: '18.3', unit: 'kWh', sub: ['made today', 'Not producing now'] });
+  a.deepEqual(hvSolarText({ watts: 0.2, todayKwh: null, live: true }), { producing: false, big: '0', unit: 'W', sub: ['Not producing now'] });
+  a.equal(hvSolarText({ watts: 500, todayKwh: 3, live: false }).sub[0], 'Offline');
+  // A power sensor that doesn't answer never says the panels stopped.
+  a.deepEqual(hvSolarText({ watts: null, todayKwh: 4, live: true }), { producing: false, big: '4.0', unit: 'kWh', sub: ['made today'] });
+  a.equal(hvSolarText({ watts: 0, todayKwh: 99.96, live: true }).big, '100');
+  const html = hvHeroSolarHtml(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }));
+  a.ok(html.includes('has-on') && html.includes('data-act="solar"') && html.includes('aria-label="Solar: 2.4 kW, Producing now, 6.4 kWh today. Show details"') && html.includes('2.4<span class="ha-hero-unit">kW</span>'));
+});
