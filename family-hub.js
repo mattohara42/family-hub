@@ -9364,7 +9364,8 @@ function haLiveRelevant(id, st) {
   if (HA_ROOM_DOMAINS.includes(d) || d === 'scene' || d === 'camera') return true;
   if ((haConfig.entities || []).some(e => e.id === id)) return true;
   if (haStatusKind(id, st, haReg)) return true;
-  if (d === 'sensor' && haReg && HV_SOLAR_PLATFORMS.includes(haReg.platform[id])) return true;   // the solar card and sheet
+  if (d === 'sensor' && haReg && HV_SOLAR_PLATFORMS.includes(haReg.platform[id])
+    && (Object.values(HV_SOLAR_SENSORS).some(re => re.test(id)) || HV_SOLAR_CHANNEL.test(id))) return true;   // the solar card and sheet
   const dc = st && st.attributes && st.attributes.device_class;
   return d === 'sensor' && ['temperature', 'humidity'].includes(dc) && !!(haReg && haReg.areaOf[id]);
 }

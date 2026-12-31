@@ -750,6 +750,7 @@ test("hvSolarDetail: totals and each inverter for the solar sheet", () => {
   a.deepEqual(d.totals, [{ label: 'Today', value: '6.4 kWh' }, { label: 'Lifetime', value: '18,235 kWh' }, { label: 'Best output so far', value: '5.2 kW' }]);
   a.deepEqual(d.inverters, [{ name: 'Inverter 9', value: '1.2 kW' }, { name: 'Inverter 10', value: 'Offline' }]);
   a.equal(hvSolarDetail({ watts: 0, todayKwh: 3, live: true }).now, 'Not producing now');
+  a.deepEqual(hvSolarDetail({ watts: 0, todayKwh: 3, live: true, inverters: [{ name: 'Inverter 1', watts: null }] }).inverters, [{ name: 'Inverter 1', value: 'No reading' }]);
   a.equal(hvSolarDetail({ watts: null, todayKwh: 3, live: true }).now, '');
   a.equal(hvSolarDetail({ watts: null, todayKwh: null, live: false }).now, 'Offline');
 });
@@ -764,5 +765,5 @@ test("hvSolarText: power by day, today's total after dark, offline when the read
   a.deepEqual(hvSolarText({ watts: null, todayKwh: 4, live: true }), { producing: false, big: '4.0', unit: 'kWh', sub: ['made today'] });
   a.equal(hvSolarText({ watts: 0, todayKwh: 99.96, live: true }).big, '100');
   const html = hvHeroSolarHtml(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }));
-  a.ok(html.includes('has-on') && html.includes('data-act="solar"') && html.includes('2.4<span class="ha-hero-unit">kW</span>'));
+  a.ok(html.includes('has-on') && html.includes('data-act="solar"') && html.includes('aria-label="Solar: 2.4 kW, Producing now, 6.4 kWh today. Show details"') && html.includes('2.4<span class="ha-hero-unit">kW</span>'));
 });

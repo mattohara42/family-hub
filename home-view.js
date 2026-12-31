@@ -346,7 +346,8 @@ function hvSolarText({ watts, todayKwh, live }) {
 /** The solar card, from hvSolarText()'s answer and live. A tap is data-act="solar" (the detail sheet). */
 function hvHeroSolarHtml(s, live = true) {
   const cls = ['ha-hero-card', 'ha-hero-solar', s.producing && 'has-on', !live && 'is-offline'].filter(Boolean).join(' ');
-  return `<button class="${cls}" data-act="solar" aria-label="Solar. Show details">
+  const said = [s.big !== '–' && [s.big, s.unit].filter(Boolean).join(' '), ...(s.sub || [])].filter(Boolean).join(', ');
+  return `<button class="${cls}" data-act="solar" aria-label="${hvEsc('Solar: ' + said + '. Show details')}">
       <span class="ha-hero-name">Solar</span>
       <span class="ha-hero-big">${hvEsc(s.big)}${s.unit ? `<span class="ha-hero-unit">${hvEsc(s.unit)}</span>` : ''}</span>
       <span class="ha-hero-sub">${(s.sub || []).map(hvEsc).join('<br>')}</span>
@@ -370,7 +371,8 @@ function hvSolarDetail({ watts, todayKwh, lifetimeKwh, peakW, live, inverters })
     ok(peakW) && { label: 'Best output so far', value: hvSolarPower(Math.max(0, peakW)) },
   ].filter(Boolean);
   const rows = (inverters || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name), 'en', { numeric: true }))
-    .map(i => ({ name: i.name, value: ok(i.watts) ? hvSolarPower(Math.max(0, i.watts)) : 'Offline' }));
+    // After dark the inverters stop reporting, so a missing reading then isn't a fault.
+    .map(i => ({ name: i.name, value: ok(i.watts) ? hvSolarPower(Math.max(0, i.watts)) : t.producing ? 'Offline' : 'No reading' }));
   return { now, totals, inverters: rows };
 }
 
@@ -435,6 +437,6 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
     hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes,
-    HV_SOLAR_PLATFORMS, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
+    HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
   };
 }
