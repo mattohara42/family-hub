@@ -299,20 +299,21 @@ function hvSolarIds(ids, platformOf) {
  * What the solar card says: { producing, big, unit, sub (lines) }, from
  * { watts, todayKwh } (numbers or null) and live (the reader answers). While
  * the panels make power it shows the power now. After dark it shows what they
- * made today, so 0 W never reads as a fault.
+ * made today, so 0 W never reads as a fault. A power sensor that doesn't
+ * answer (watts null) never claims the panels have stopped.
  */
 function hvSolarText({ watts, todayKwh, live }) {
-  if (!live) return { producing: false, big: '–', unit: '', sub: ['Offline'] };
-  const kwh = v => (v >= 100 ? String(Math.round(v)) : v.toFixed(1));
+  const kwh = v => (v >= 99.95 ? String(Math.round(v)) : v.toFixed(1));
   const today = todayKwh != null && Number.isFinite(todayKwh) ? Math.max(0, todayKwh) : null;
-  const w = watts != null && Number.isFinite(watts) ? Math.round(watts) : 0;
+  const w = watts != null && Number.isFinite(watts) ? Math.round(watts) : null;   // null: the power sensor doesn't answer
+  if (!live || (w == null && today == null)) return { producing: false, big: '–', unit: '', sub: ['Offline'] };
   if (w > 0) {
     return {
       producing: true, big: w >= 1000 ? (w / 1000).toFixed(1) : String(w), unit: w >= 1000 ? 'kW' : 'W',
       sub: ['Producing now', ...(today != null ? [kwh(today) + ' kWh today'] : [])],
     };
   }
-  if (today != null) return { producing: false, big: kwh(today), unit: 'kWh', sub: ['made today', 'Not producing now'] };
+  if (today != null) return { producing: false, big: kwh(today), unit: 'kWh', sub: ['made today', ...(w === 0 ? ['Not producing now'] : [])] };
   return { producing: false, big: '0', unit: 'W', sub: ['Not producing now'] };
 }
 

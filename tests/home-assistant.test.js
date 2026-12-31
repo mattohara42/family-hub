@@ -742,6 +742,9 @@ test("hvSolarText: power by day, today's total after dark, offline when the read
   a.deepEqual(hvSolarText({ watts: 0, todayKwh: 18.27, live: true }), { producing: false, big: '18.3', unit: 'kWh', sub: ['made today', 'Not producing now'] });
   a.deepEqual(hvSolarText({ watts: 0.2, todayKwh: null, live: true }), { producing: false, big: '0', unit: 'W', sub: ['Not producing now'] });
   a.equal(hvSolarText({ watts: 500, todayKwh: 3, live: false }).sub[0], 'Offline');
+  // A power sensor that doesn't answer never says the panels stopped.
+  a.deepEqual(hvSolarText({ watts: null, todayKwh: 4, live: true }), { producing: false, big: '4.0', unit: 'kWh', sub: ['made today'] });
+  a.equal(hvSolarText({ watts: 0, todayKwh: 99.96, live: true }).big, '100');
   const html = hvHeroSolarHtml(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }));
   a.ok(html.includes('has-on') && html.includes('2.4<span class="ha-hero-unit">kW</span>'));
 });

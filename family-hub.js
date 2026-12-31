@@ -9552,7 +9552,7 @@ function haSolarIds(ids) {
 function haSolarHtml(ids) {
   const { power, today } = haSolarIds(ids);
   if (!power && !today) return '';
-  const num = id => { const st = haAll[id]; const v = st && haIsLive(st) ? Number(st.state) : NaN; return Number.isFinite(v) ? v : null; };
+  const num = id => { const st = haAll[id]; const v = st && haIsLive(st) && String(st.state).trim() !== '' ? Number(st.state) : NaN; return Number.isFinite(v) ? v : null; };
   const live = [power, today].some(id => id && haIsLive(haAll[id]));
   return hvHeroSolarHtml(hvSolarText({ watts: power ? num(power) : null, todayKwh: today ? num(today) : null, live }), live);
 }
