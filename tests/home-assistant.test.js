@@ -780,3 +780,25 @@ test("hvSolarText: power by day, today's total after dark, offline when the read
   const html = hvHeroSolarHtml(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }));
   a.ok(html.includes('has-on') && html.includes('data-act="solar"') && html.includes('aria-label="Solar: 2.4 kW, Producing now, 6.4 kWh today. Show details"') && html.includes('2.4<span class="ha-hero-unit">kW</span>'));
 });
+
+/** "Just now", "4 min ago", "2 hr ago", "Yesterday" or a date: how old a camera picture is. */
+function haCamAgo(at, now = Date.now()) {
+  const mins = Math.max(0, Math.round((now - at) / 60000));
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return mins + ' min ago';
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return hrs + ' hr ago';
+  if (hrs < 48) return 'Yesterday';
+  return new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+test("haCamAgo: how old a camera column picture is", () => {
+  const now = Date.UTC(2026, 11, 31, 15, 0);
+  a.equal(haCamAgo(now - 20 * 1000, now), 'Just now');
+  a.equal(haCamAgo(now - 4 * 60000, now), '4 min ago');
+  a.equal(haCamAgo(now - 59 * 60000, now), '59 min ago');
+  a.equal(haCamAgo(now - 2 * 3600000, now), '2 hr ago');
+  a.equal(haCamAgo(now - 30 * 3600000, now), 'Yesterday');
+  a.equal(haCamAgo(now + 60000, now), 'Just now');   // a clock a little ahead never reads as the future
+  a.ok(/Dec/.test(haCamAgo(now - 4 * 86400000, now)));
+});

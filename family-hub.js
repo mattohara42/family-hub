@@ -8737,6 +8737,20 @@ let _haSliding      = false; // a brightness slider is held: don't re-render und
 const _haTintOpen   = new Set(); // lights whose color and warmth panel is open, kept across re-renders
 const _haCamSrc     = {};   // entity_id → last snapshot URL that loaded, so a re-render doesn't blank it
 
+// Live-only (WebRTC) cameras have no still in Home Assistant, so the camera
+// strip keeps the last frame it saw: one grabbed from a short stream when the
+// view opens (at most once per HA_CAM_SNAP_MS per camera), or the frame on
+// screen when a live view closes. Each grab is a Nest stream: an API call, and
+// a wake-up for a battery camera, so keep the gap generous.
+const HA_CAM_SNAP_MS      = 10 * 60000;
+const HA_CAM_SNAP_WAIT_MS = 25000;   // give up on a grab that hasn't shown a frame by then
+const HA_CAM_SNAP_SETTLE_MS = 1500;  // a stream's first frames can be grey; wait this long before keeping one
+const HA_CAM_SNAP_W       = 640;     // kept frames are scaled to this width
+let _haCamShots   = lsGet('fh_haCamShots', {});   // camera entity_id → { src (JPEG data URL), at }
+const _haCamTried = {};    // camera entity_id → when a grab last started, kept or not
+let _haCamGrab    = null;  // the grab in flight: { id, s, timer }
+let _haCamLiveTicket = 0;  // bumped by every start and stop of the live view, so a slow start can tell it's stale
+
 // ── Pure helpers (mirrored in tests/home-assistant.test.js) ──
 
 /** Which HA_VIEW_SECTIONS key an entity belongs to, or '' if it only shows when pinned. */
@@ -9117,6 +9131,8 @@ function haViewTick() {
   if (document.hidden) return;
   if (!_haLiveOk) refreshHaView();   // the live socket keeps states current on its own
   if (!_haLive) haLiveConnect();
+  haPaintCamWhen();
+  haCamNextGrab();
 }
 
 /** The view's refresh button: re-read rooms too, so a change made in HA's Areas page shows now. */
@@ -9268,6 +9284,7 @@ function haLiveClose() {
   const ws = _haLive;
   _haLiveRetryAt = 0;
   haStopCamLive();
+  haCancelCamGrab();
   _haLiveHandlers = {};
   _haLive = null;
   _haLiveOk = false;
@@ -9338,10 +9355,14 @@ function renderHaView() {
     _haPlan = { plan, rooms };
     _haRoomColors = haRoomColors(rooms);
     body.classList.add('is-compact');
-    parts.push(haHeroHtml(plan, rooms, byName, visible));
-    parts.push(rooms.length
+    // Cameras get their own column of pictures down the right, beside the rooms,
+    // so the strip keeps its room for the chips (smoke and CO, the appliances).
+    const cams = plan.status.camera.slice().sort(byName);
+    parts.push(haHeroHtml(plan, rooms, byName, visible, { noCamera: cams.length > 0 }));
+    const grid = rooms.length
       ? `<div class="ha-roomgrid" id="haRoomGrid">${rooms.map(r => haRoomTile(r)).join('')}</div>`
-      : '<div class="ha-view-empty"><p>No rooms yet. Give your lights a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh.</p></div>');
+      : '<div class="ha-view-empty"><p>No rooms yet. Give your lights a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh.</p></div>';
+    parts.push(cams.length ? `<div class="ha-mainrow">${grid}${haCamColHtml(cams)}</div>` : grid);
     body.innerHTML = parts.join('');
     haFitRooms();
     hvFitLightPills(document.getElementById('haRoomGrid'));
@@ -9365,6 +9386,7 @@ function renderHaView() {
   }
   renderHaSheet();
   haRefreshCameraImages();
+  haCamNextGrab();
 }
 
 /** Does a state change touch anything the view shows? Most of a house's changes are sensors it doesn't. */
@@ -9410,7 +9432,7 @@ function haStripHtml(s, byName, opts = {}) {
     const room = area && area.name;
     out.push(haChip({ icon: '🌡️', name: room || name(id), value: haIsLive(st) ? (cur + set) || haHvacLabel(st.state) : 'Offline', tone: haIsLive(st) ? tone : 'warn', act: 'sheet', eid: id }));
   });
-  sorted(s.camera).forEach(id => out.push(haChip({ icon: '📹', name: name(id), value: haCamIsLiveOnly(id) ? 'Live' : '', act: 'cam', eid: id })));
+  if (!opts.noCamera) sorted(s.camera).forEach(id => out.push(haChip({ icon: '📹', name: name(id), value: haCamIsLiveOnly(id) ? 'Live' : '', act: 'cam', eid: id })));
   sorted(s.door).forEach(id => {
     const st = haAll[id] || {};
     const d = haEntityDomain(id);
@@ -9600,7 +9622,7 @@ function haSolarSheet(ids) {
   return { now: d.now, html };
 }
 
-function haHeroHtml(plan, rooms, byName, ids) {
+function haHeroHtml(plan, rooms, byName, ids, opts = {}) {
   const roomLights = r => (r.id === HA_LOOSE_ROOM ? r.ids : haRoomLights(r.id))
     .filter(id => haEntityDomain(id) === 'light' && haIsLive(haAll[id]));
   const lights = rooms.flatMap(roomLights);
@@ -9622,7 +9644,7 @@ function haHeroHtml(plan, rooms, byName, ids) {
   }).join('');
   return `<div class="ha-hero">
     ${hvHeroLightsHtml({ on, lit, rooms: rooms.length })}${climate}${haSolarHtml(ids)}
-    <div class="ha-strip">${haStripHtml(plan.status, byName, { noClimate: true })}</div>
+    <div class="ha-strip">${haStripHtml(plan.status, byName, { noClimate: true, noCamera: !!opts.noCamera })}</div>
   </div>`;
 }
 
@@ -9963,6 +9985,12 @@ function haCameraUrl(st) {
 }
 
 function haTileCamera(id, st) {
+  if (haCamIsLiveOnly(id) && haCamPic(id).src) {
+    return `<button class="ha-cam" data-act="cam" aria-label="Show ${esc(haEntityName(id))} live">
+        <img class="ha-cam-img" src="${esc(haCamPic(id).src)}" alt="" />
+      </button>
+      ${haTileHead(id, haCamAgo(haCamPic(id).at))}`;
+  }
   if (haCamIsLiveOnly(id)) {
     return `<button class="ha-cam is-live-only" data-act="cam" aria-label="Show ${esc(haEntityName(id))} live">
         <span class="ha-cam-live-hint">${icon('play')}Tap for live view</span>
@@ -10002,6 +10030,7 @@ function haRefreshCameraImages(force = false) {
         cam.classList.remove('no-pic');
         img.src = url;
       });
+      haPaintCamTile(id);
       const zoom = document.getElementById('haCamZoom');
       if (zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id && !haCamIsLiveOnly(id)) document.getElementById('haCamZoomImg').src = url;
     };
@@ -10013,6 +10042,159 @@ function haRefreshCameraImages(force = false) {
     };
     pre.src = url;
   });
+}
+
+// ── Camera column ──
+
+/**
+ * A camera's latest picture: { src, at } (at = when it was taken), or src ''.
+ * A camera with stills uses Home Assistant's (refreshed with the view's poll);
+ * a live-only one uses the frame the hub last kept from its stream.
+ */
+function haCamPic(id) {
+  if (haCamIsLiveOnly(id)) {
+    const shot = _haCamShots[id];
+    return shot && shot.src ? { src: shot.src, at: shot.at || 0 } : { src: '', at: 0 };
+  }
+  return _haCamSrc[id] ? { src: _haCamSrc[id], at: _haCamAt } : { src: '', at: 0 };
+}
+
+/** "Just now", "4 min ago", "2 hr ago", "Yesterday" or a date: how old a camera picture is. */
+function haCamAgo(at, now = Date.now()) {
+  const mins = Math.max(0, Math.round((now - at) / 60000));
+  if (mins < 1) return 'Just now';
+  if (mins < 60) return mins + ' min ago';
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return hrs + ' hr ago';
+  if (hrs < 48) return 'Yesterday';
+  return new Date(at).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+/** The line under a camera's name in the column. */
+function haCamWhen(id) {
+  if (!haIsLive(haAll[id])) return 'Offline';
+  if (_haCamGrab && _haCamGrab.id === id) return 'Updating…';
+  const pic = haCamPic(id);
+  return pic.src ? haCamAgo(pic.at) : 'Tap for live view';
+}
+
+/** One camera in the column: its latest picture, name and age. A tap opens it live (or larger). */
+function haCamTileHtml(id) {
+  const pic = haCamPic(id);
+  const cls = ['ha-camtile', !pic.src && 'no-pic', !haIsLive(haAll[id]) && 'is-offline'].filter(Boolean).join(' ');
+  const label = haCamIsLiveOnly(id) ? `Show ${haEntityName(id)} live` : `Show ${haEntityName(id)} larger`;
+  return `<button class="${cls}" data-act="cam" data-eid="${esc(id)}" aria-label="${esc(label)}">
+      <img class="ha-camtile-img" ${pic.src ? `src="${esc(pic.src)}"` : ''} alt="" />
+      <span class="ha-camtile-play">${icon('play')}</span>
+      <span class="ha-camtile-cap"><span class="ha-camtile-name">${esc(haEntityName(id))}</span><span class="ha-camtile-when">${esc(haCamWhen(id))}</span></span>
+    </button>`;
+}
+
+function haCamColHtml(ids) {
+  return `<div class="ha-camcol" id="haCamCol">${ids.map(haCamTileHtml).join('')}</div>`;
+}
+
+/** Swap a camera's new picture into its column tile (and its by-kind tile) without a full render. */
+function haPaintCamTile(id) {
+  const pic = haCamPic(id);
+  document.querySelectorAll(`#haView .ha-camtile[data-eid="${CSS.escape(id)}"]`).forEach(t => {
+    const img = t.querySelector('.ha-camtile-img');
+    if (img && pic.src && img.getAttribute('src') !== pic.src) img.src = pic.src;
+    t.classList.toggle('no-pic', !pic.src);
+    const when = t.querySelector('.ha-camtile-when');
+    if (when) when.textContent = haCamWhen(id);
+  });
+  if (haCamIsLiveOnly(id) && pic.src) {
+    document.querySelectorAll(`#haView .ha-tile-camera[data-eid="${CSS.escape(id)}"] .ha-cam-img`).forEach(img => { img.src = pic.src; });
+  }
+}
+
+/** Keep each column tile's "4 min ago" current between renders. */
+function haPaintCamWhen() {
+  document.querySelectorAll('#haView .ha-camtile-when').forEach(el => {
+    const t = el.closest('[data-eid]');
+    if (t) el.textContent = haCamWhen(t.dataset.eid);
+  });
+}
+
+/** Keep the frame a video shows as the camera's picture. Returns false if there's no frame yet. */
+function haCamKeepFrame(id, video) {
+  if (!video || !video.videoWidth || !video.videoHeight) return false;
+  const w = Math.min(HA_CAM_SNAP_W, video.videoWidth);
+  const h = Math.round(video.videoHeight * w / video.videoWidth);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  let src;
+  try {
+    c.getContext('2d').drawImage(video, 0, 0, w, h);
+    src = c.toDataURL('image/jpeg', 0.72);
+  } catch (e) { logError('Home view camera picture', e); return false; }
+  _haCamShots[id] = { src, at: Date.now() };
+  try { localStorage.setItem('fh_haCamShots', JSON.stringify(_haCamShots)); } catch {}   // full storage: keep it in memory only
+  haPaintCamTile(id);
+  return true;
+}
+
+/**
+ * Refresh one live-only camera's picture, if one is due: the oldest first, one
+ * stream at a time, only while the view is open and on screen, and never while
+ * a live view plays (Nest allows few streams at once).
+ */
+function haCamNextGrab() {
+  if (!haViewOpen || document.hidden || _haCamGrab || _haCamLive || !_haLiveOk) return;
+  if (typeof saverActive !== 'undefined' && saverActive) return;
+  if (!document.getElementById('haCamCol')) return;   // only the camera column shows these pictures
+  const zoom = document.getElementById('haCamZoom');
+  if (zoom && zoom.style.display !== 'none') return;   // a live view is starting or playing
+  const now = Date.now();
+  const due = Object.keys(haAll)
+    .filter(id => haEntityDomain(id) === 'camera' && haCamIsLiveOnly(id) && haIsLive(haAll[id]))
+    .filter(id => now - ((_haCamShots[id] && _haCamShots[id].at) || 0) > HA_CAM_SNAP_MS && now - (_haCamTried[id] || 0) > HA_CAM_SNAP_MS)
+    .sort((a, b) => ((_haCamShots[a] && _haCamShots[a].at) || 0) - ((_haCamShots[b] && _haCamShots[b].at) || 0));
+  if (due.length) haGrabCamFrame(due[0]);
+}
+
+/** Open a short stream from a live-only camera, keep one frame, and close it. */
+async function haGrabCamFrame(id) {
+  _haCamTried[id] = Date.now();
+  const grab = { id, s: null, timer: null };
+  _haCamGrab = grab;
+  haPaintCamTile(id);
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  const done = () => {
+    if (_haCamGrab !== grab) return;
+    _haCamGrab = null;
+    clearTimeout(grab.timer);
+    haCloseCamStream(grab.s);
+    video.pause();
+    video.srcObject = null;
+    haPaintCamTile(id);
+    setTimeout(haCamNextGrab, 1000);   // the next camera that's due, if any
+  };
+  grab.timer = setTimeout(done, HA_CAM_SNAP_WAIT_MS);
+  video.addEventListener('playing', () => setTimeout(() => {
+    if (_haCamGrab !== grab) return;
+    haCamKeepFrame(id, video);
+    done();
+  }, HA_CAM_SNAP_SETTLE_MS), { once: true });
+  grab.s = await haOpenCamStream(id, {
+    wanted: () => _haCamGrab === grab,
+    onTrack: stream => { video.srcObject = stream; video.play().catch(() => {}); },
+    onNote: () => {},
+  });
+  if (!grab.s) done();
+}
+
+/** Stop a picture grab now (the live view wants the camera). */
+function haCancelCamGrab() {
+  const grab = _haCamGrab;
+  if (!grab) return;
+  _haCamGrab = null;
+  clearTimeout(grab.timer);
+  haCloseCamStream(grab.s);
+  haPaintCamTile(grab.id);
 }
 
 function haTileMedia(id, st) {
@@ -10274,7 +10456,9 @@ function openHaCamZoom(id) {
   const img = document.getElementById('haCamZoomImg');
   img.style.display = live ? 'none' : '';
   img.src = live ? '' : (_haCamSrc[id] || '');
-  document.getElementById('haCamZoomVideo').style.display = live ? '' : 'none';
+  const video = document.getElementById('haCamZoomVideo');
+  video.style.display = live ? '' : 'none';
+  video.poster = live ? haCamPic(id).src : '';   // the last kept picture while the stream connects
   document.getElementById('haCamZoomName').textContent = haEntityName(id);
   haCamLiveNote(live ? 'Connecting…' : '');
   zoom.style.display = '';
@@ -10293,86 +10477,119 @@ function haCamLiveNote(text) {
 }
 
 /**
- * Live video for a WebRTC camera, the way Home Assistant's own player does it:
+ * A WebRTC stream from a camera, the way Home Assistant's own player does it:
  * ask HA for the camera's WebRTC settings, send an offer over the live socket
  * (camera/webrtc/offer, a subscription that brings back a session id, the
  * answer and ICE candidates), and trade candidates (camera/webrtc/candidate).
  * The video itself flows from the camera's service, not through HA.
+ * `wanted()` is asked after each wait: once it says no, the stream is closed
+ * and the answer is null. Otherwise the answer is the open stream, for
+ * haCloseCamStream(). onTrack(stream) gets the video, onNote(text) problems.
  */
-async function haStartCamLive(id) {
-  haStopCamLive();
-  const video = document.getElementById('haCamZoomVideo');
-  if (typeof RTCPeerConnection === 'undefined') { haCamLiveNote("This browser can't play live video."); return; }
+async function haOpenCamStream(id, { wanted, onTrack, onNote }) {
+  if (typeof RTCPeerConnection === 'undefined') { onNote("This browser can't play live video."); return null; }
   let cfg;
   try {
     cfg = await haLiveRequest({ type: 'camera/webrtc/get_client_config', entity_id: id });
-  } catch (e) { haCamLiveNote("Couldn't start live view. " + e.message); return; }
-  const zoom = document.getElementById('haCamZoom');
-  if (!zoom || zoom.style.display === 'none' || zoom.dataset.eid !== id) return;   // closed while we waited
+  } catch (e) { onNote("Couldn't start live view. " + e.message); return null; }
+  if (!wanted()) return null;
 
   const pc = new RTCPeerConnection((cfg && cfg.configuration) || {});
-  const live = { id, pc, subId: 0, sessionId: null, queued: [], timer: null };
-  _haCamLive = live;
+  const s = { id, pc, subId: 0, sessionId: null, queued: [], timer: null, closed: false };
   if (cfg && cfg.dataChannel) pc.createDataChannel(cfg.dataChannel);
   pc.addTransceiver('audio', { direction: 'recvonly' });
   pc.addTransceiver('video', { direction: 'recvonly' });
-  pc.ontrack = e => {
-    if (_haCamLive !== live) return;
-    video.srcObject = (e.streams && e.streams[0]) || new MediaStream([e.track]);
-    video.play().catch(() => {});
-    haCamLiveNote('');
-  };
-  const sendCandidate = c => haLiveSend({ type: 'camera/webrtc/candidate', entity_id: id, session_id: live.sessionId, candidate: c });
+  pc.ontrack = e => { if (!s.closed) onTrack((e.streams && e.streams[0]) || new MediaStream([e.track])); };
+  const sendCandidate = c => haLiveSend({ type: 'camera/webrtc/candidate', entity_id: id, session_id: s.sessionId, candidate: c });
   pc.onicecandidate = e => {
-    if (!e.candidate || !e.candidate.candidate) return;
+    if (s.closed || !e.candidate || !e.candidate.candidate) return;
     const c = e.candidate.toJSON();
-    if (live.sessionId) sendCandidate(c); else live.queued.push(c);
+    if (s.sessionId) sendCandidate(c); else s.queued.push(c);
   };
   pc.onconnectionstatechange = () => {
-    if (_haCamLive === live && ['failed', 'disconnected'].includes(pc.connectionState)) haCamLiveNote('The live view dropped. Tap the camera again to retry.');
+    if (!s.closed && ['failed', 'disconnected'].includes(pc.connectionState)) onNote('The live view dropped. Tap the camera again to retry.');
   };
 
-  const offer = await pc.createOffer();
-  await pc.setLocalDescription(offer);
-  if (_haCamLive !== live) return;
-  live.subId = haLiveSend({ type: 'camera/webrtc/offer', entity_id: id, offer: offer.sdp }, async m => {
-    if (_haCamLive !== live) return;
+  try {
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+  } catch (e) { onNote("Couldn't start live view. " + e.message); haCloseCamStream(s); return null; }
+  if (!wanted()) { haCloseCamStream(s); return null; }
+  s.subId = haLiveSend({ type: 'camera/webrtc/offer', entity_id: id, offer: pc.localDescription.sdp }, async m => {
+    if (s.closed) return;
     if (m.type === 'result') {
-      if (!m.success) haCamLiveNote("Couldn't start live view. " + ((m.error && m.error.message) || ''));
+      if (!m.success) onNote("Couldn't start live view. " + ((m.error && m.error.message) || ''));
       return;
     }
     const ev = m.event || {};
     try {
       if (ev.type === 'session') {
-        live.sessionId = ev.session_id;
-        live.queued.splice(0).forEach(sendCandidate);
+        s.sessionId = ev.session_id;
+        s.queued.splice(0).forEach(sendCandidate);
       } else if (ev.type === 'answer') {
         await pc.setRemoteDescription({ type: 'answer', sdp: ev.answer });
       } else if (ev.type === 'candidate' && ev.candidate) {
         await pc.addIceCandidate(ev.candidate);
       } else if (ev.type === 'error') {
-        haCamLiveNote("Couldn't start live view. " + (ev.message || ''));
+        onNote("Couldn't start live view. " + (ev.message || ''));
       }
     } catch (e) {
       logError('Home view live camera', e);
     }
   });
-  if (!live.subId) { haCamLiveNote("There's no live connection to Home Assistant right now."); return; }
+  if (!s.subId) { onNote("There's no live connection to Home Assistant right now."); haCloseCamStream(s); return null; }
+  return s;
+}
+
+function haCloseCamStream(s) {
+  if (!s || s.closed) return;
+  s.closed = true;
+  clearTimeout(s.timer);
+  if (s.subId) {
+    delete _haLiveHandlers[s.subId];
+    haLiveSend({ type: 'unsubscribe_events', subscription: s.subId });   // HA closes the camera session
+  }
+  try { s.pc.close(); } catch {}
+}
+
+function haCamZoomShows(id) {
+  const zoom = document.getElementById('haCamZoom');
+  return !!zoom && zoom.style.display !== 'none' && zoom.dataset.eid === id;
+}
+
+/** Live video in the camera zoom. */
+async function haStartCamLive(id) {
+  haStopCamLive();
+  haCancelCamGrab();   // one stream per camera at a time
+  const ticket = ++_haCamLiveTicket;
+  const wanted = () => ticket === _haCamLiveTicket && haCamZoomShows(id);
+  const video = document.getElementById('haCamZoomVideo');
+  const s = await haOpenCamStream(id, {
+    wanted,
+    onTrack: stream => {
+      if (!wanted()) return;
+      video.srcObject = stream;
+      video.play().catch(() => {});
+      haCamLiveNote('');
+    },
+    onNote: text => { if (wanted()) haCamLiveNote(text); },
+  });
+  if (!s) return;
+  if (!wanted()) { haCloseCamStream(s); return; }
+  _haCamLive = s;
   // Nest streams cost an API call each and expire anyway; don't leave one playing on the wall.
-  live.timer = setTimeout(() => { if (_haCamLive === live) closeHaCamZoom(); }, HA_CAM_LIVE_MS);
+  s.timer = setTimeout(() => { if (_haCamLive === s) closeHaCamZoom(); }, HA_CAM_LIVE_MS);
 }
 
 function haStopCamLive() {
-  const live = _haCamLive;
-  if (!live) return;
+  _haCamLiveTicket++;
+  const s = _haCamLive;
   _haCamLive = null;
-  clearTimeout(live.timer);
-  if (live.subId) {
-    delete _haLiveHandlers[live.subId];
-    haLiveSend({ type: 'unsubscribe_events', subscription: live.subId });   // HA closes the camera session
-  }
-  try { live.pc.close(); } catch {}
   const video = document.getElementById('haCamZoomVideo');
+  if (s) {
+    haCamKeepFrame(s.id, video);   // what was on screen becomes the camera's picture in the column
+    haCloseCamStream(s);
+  }
   if (video) { video.pause(); video.srcObject = null; }
 }
 
