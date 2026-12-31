@@ -436,7 +436,7 @@ button.ha-scene-more {
 .ha-solar-chart { position: relative; display: flex; align-items: stretch; gap: 4px; height: 170px; flex-shrink: 0; padding-top: 20px; }   /* flex-shrink: in a scrolling flex sheet (Home Remote) it would squeeze to its labels */
 .ha-solar-max { position: absolute; top: 0; left: 0; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ha-solar-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.ha-solar-bars { flex: 1 1 auto; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line); }
+.ha-solar-bars { position: relative; flex: 1 1 auto; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line); }
 .ha-solar-bar, .ha-solar-prev { flex: 1 1 0; max-width: 26px; height: calc(var(--v, 0) * 100%); border-radius: calc(var(--radius) / 3) calc(var(--radius) / 3) 0 0; background: var(--accent2); }
 .ha-solar-prev { background: color-mix(in srgb, var(--muted) 75%, transparent); }
 .ha-solar-x { font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -450,14 +450,17 @@ button.ha-scene-more {
 .ha-solar-key.is-partial::before { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 4px); }
 /* 30 days: last year's bar stands behind this year's, which is narrower, instead of beside it. */
 .ha-solar-chart.is-dense { gap: 2px; }
-.ha-solar-chart.is-dense .ha-solar-bars { position: relative; }
 .ha-solar-chart.is-dense .ha-solar-prev { position: absolute; left: 0; right: 0; bottom: 0; max-width: none; }
 .ha-solar-chart.is-dense .ha-solar-bar { position: relative; flex: 0 0 55%; }
+/* The average for each stretch: a short line across its column. */
+.ha-solar-avg { position: absolute; left: 0; right: 0; bottom: calc(var(--a, 0) * 100%); z-index: 1; border-top: 2px dashed var(--text); opacity: .7; pointer-events: none; }
+.ha-solar-key.is-avg::before { height: 0; border-top: 2px dashed var(--text); border-radius: 0; background: none; opacity: .7; }
 /* The Now tab's lead: the sky, the power now, the weather and today. */
 .ha-solar-now { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
 .ha-solar-sky { flex: 0 0 auto; width: 120px; height: 80px; }
 .ha-solar-now-text { min-width: 0; }
 .ha-solar-now-big { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+.ha-solar-now-big.is-word { font-family: var(--font-body); font-weight: var(--weight-semi); }
 .ha-solar-now-sub { color: var(--muted); font-size: var(--text-md); }
 .sky-sun { fill: var(--accent2); }
 .sky-ray { stroke: var(--accent2); stroke-width: 3; stroke-linecap: round; }

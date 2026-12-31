@@ -439,19 +439,20 @@ function hvSkySvg(sky) {
 
 /**
  * The Now tab's lead: { big, sub } beside the sky. big is the power now while
- * the panels produce, else "Not producing" or "Offline"; sub is the weather
+ * the panels produce, else "Not producing" or "Offline" (word: true, set in
+ * the body face, not the display face meant for numerals); sub is the weather
  * and today's energy.
  */
 function hvSolarNowText({ watts, todayKwh, live, word }) {
   const t = hvSolarText({ watts, todayKwh, live });
   const big = t.producing ? hvSolarPower(watts) : !live ? 'Offline' : 'Not producing';
   const today = todayKwh != null && Number.isFinite(todayKwh) ? hvSolarEnergy(Math.max(0, todayKwh)) + ' today' : '';
-  return { big, sub: [word, today].filter(Boolean).join(' · ') };
+  return { big, word: !t.producing, sub: [word, today].filter(Boolean).join(' · ') };
 }
 
 /** The Now tab's lead as markup: the sky, the power now, the weather and today. */
 function hvSolarNowHtml(sky, text) {
-  return `<div class="ha-solar-now">${hvSkySvg(sky)}<div class="ha-solar-now-text"><div class="ha-solar-now-big">${hvEsc(text.big)}</div>${
+  return `<div class="ha-solar-now">${hvSkySvg(sky)}<div class="ha-solar-now-text"><div class="ha-solar-now-big${text.word ? ' is-word' : ''}">${hvEsc(text.big)}</div>${
     text.sub ? `<div class="ha-solar-now-sub">${hvEsc(text.sub)}</div>` : ''}</div></div>`;
 }
 
@@ -512,13 +513,17 @@ function hvSolarVs(cur, prev, what) {
 
 /**
  * A chart from Home Assistant's daily rows ([{ start (ms or ISO time), change
- * (kWh) }]) for one period: { bars, max, note, yoy, empty, gaps, dense }.
- * Each bar is { label, title, kwh, prev, short, prevShort }: kwh is null when
- * the panels' history has no day in it, prev is the same stretch a year
- * earlier (null for years), and short / prevShort count the days missing
- * inside the history (days before the first one and days still to come don't
- * count). gaps says some bar in view is missing days; dense says there are too
- * many bars to stand side by side, so last year's sits behind this year's.
+ * (kWh), day (optional local YYYY-MM-DD, which wins over start) }]) for one
+ * period: { bars, max, note, yoy, empty, gaps, dense, avg }. Pass every row
+ * since the history began: the averages read all of it.
+ * Each bar is { label, title, kwh, prev, avg, short, prevShort }: kwh is null
+ * when the history has no day in it, prev is the same stretch a year earlier
+ * (null for years), avg is what the stretch makes on average (each calendar
+ * month's mean day over every year, null with under a year of history), and
+ * short / prevShort count the days missing inside the history (days before
+ * the first one and today don't count). gaps says some bar in view is missing
+ * days; dense says there are too many bars to stand side by side, so last
+ * year's sits behind this year's; avg names the average's first year.
  */
 function hvSolarTrend(period, rows, now = new Date()) {
   const p = HV_SOLAR_PERIODS.find(x => x.key === period) || HV_SOLAR_PERIODS[0];
@@ -526,43 +531,57 @@ function hvSolarTrend(period, rows, now = new Date()) {
   (rows || []).forEach(r => {
     const t = typeof r.start === 'number' ? r.start : Date.parse(r.start);
     const v = Number(r.change);
-    if (!Number.isFinite(t) || !Number.isFinite(v)) return;
-    const k = hvSolarDay(new Date(t));
+    const k = typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day) ? r.day : Number.isFinite(t) ? hvSolarDay(new Date(t)) : null;
+    if (!k || !Number.isFinite(v)) return;
     daily[k] = (daily[k] || 0) + Math.max(0, v);
   });
   const keys = Object.keys(daily).sort();
   const first = keys[0] || null;
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const todayKey = hvSolarDay(today);
-  // A stretch of days [from, to): what the history made in it and how many
-  // days inside the history are missing. Today never counts as missing: its
-  // first hours may not be in the statistics yet.
+  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+  // Each calendar month's mean day, over every year the history has, from
+  // finished days only. Only with a year of history or more, or it's this year again.
+  const longRun = first && addDays(new Date(first.slice(0, 4), Number(first.slice(5, 7)) - 1, Number(first.slice(8))), 365) <= today;
+  const monthMean = Array(12).fill(null);
+  if (longRun) {
+    const sum = Array(12).fill(0), n = Array(12).fill(0);
+    keys.forEach(k => { if (k < todayKey) { const m = Number(k.slice(5, 7)) - 1; sum[m] += daily[k]; n[m]++; } });
+    for (let m = 0; m < 12; m++) if (n[m]) monthMean[m] = sum[m] / n[m];
+  }
+  // A stretch of days [from, to): what the history made in it, how many days
+  // inside the history are missing (today never counts: its first hours may
+  // not be in the statistics yet), and its average.
   const span = (from, to) => {
-    let kwh = 0, had = 0, short = 0;
-    for (const d = new Date(from); d < to; d.setDate(d.getDate() + 1)) {
+    let kwh = 0, had = 0, short = 0, avg = 0, avgOk = longRun;
+    for (let d = from; d < to; d = addDays(d, 1)) {
       const k = hvSolarDay(d);
       if (daily[k] != null) { kwh += daily[k]; had++; } else if (first && k >= first && k < todayKey) short++;
+      const mm = monthMean[d.getMonth()];
+      if (mm == null) avgOk = false; else avg += mm;
     }
-    return { kwh: had ? kwh : null, short };
+    return { kwh: had ? kwh : null, had, short, avg: avgOk ? avg : null };
   };
-  // This year's days in [from, to) against the same days a year earlier,
-  // counting only days both have.
+  // Finished days in [from, to) against the same days a year earlier and
+  // against the average, counting only days both have. Feb 29 has no day a
+  // year earlier, so it's left out of the count.
   const matched = (from, to) => {
-    let cur = 0, prev = 0, both = 0, all = 0;
-    for (const d = new Date(from); d < to && d <= today; d.setDate(d.getDate() + 1)) {
-      all++;
+    let cur = 0, prev = 0, both = 0, all = 0, mine = 0, avg = 0;
+    for (let d = from; d < to && d < today; d = addDays(d, 1)) {
       const b = hvSolarYearBack(d);
       const x = daily[hvSolarDay(d)], y = b && daily[hvSolarDay(b)];
+      if (x != null && monthMean[d.getMonth()] != null) { mine += x; avg += monthMean[d.getMonth()]; }
+      if (!b) continue;
+      all++;
       if (x != null && y != null) { cur += x; prev += y; both++; }
     }
-    return { cur, prev, both, all };
+    return { cur, prev, both, all, mine, avg };
   };
-  const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
   const bars = [];
   const push = (label, title, from, to, back) => {
     const a = span(from, to);
     const b = back ? span(back[0], back[1]) : { kwh: null, short: 0 };
-    bars.push({ label, title, kwh: a.kwh, prev: b.kwh, short: a.short, prevShort: b.short });
+    bars.push({ label, title, kwh: a.kwh, prev: b.kwh, avg: a.avg, short: a.short, prevShort: b.short });
   };
   if (p.key === 'year') {
     const y0 = first ? Number(first.slice(0, 4)) : today.getFullYear();
@@ -588,49 +607,54 @@ function hvSolarTrend(period, rows, now = new Date()) {
       push(i % 5 === 0 ? String(d.getDate()) : '', `${HV_MONTHS[d.getMonth()]} ${d.getDate()}`, d, addDays(d, 1), b ? [b, addDays(b, 1)] : null);
     }
   }
-  const vals = bars.flatMap(b => [b.kwh, b.prev]).filter(v => v != null);
+  const vals = bars.flatMap(b => [b.kwh, b.prev, b.avg]).filter(v => v != null);
   const max = vals.length ? Math.max(...vals) : 0;
   const empty = !bars.some(b => b.kwh != null);
-  // "… up 12% on the same days last year", over the days both years have.
+  const since = longRun ? `the average since ${first.slice(0, 4)}` : '';
+  // "That's up 12% on the same days last year, and down 3% on the average since 2023."
   const versus = (m, what) => {
-    const vs = hvSolarVs(m.cur, m.prev, what);
-    if (!vs) return '';
-    return ` That's ${vs}` + (m.both < m.all ? `, over the ${m.both} days both years have.` : '.');
+    const vs = [hvSolarVs(m.cur, m.prev, what) + (m.both && m.both < m.all ? ` (over the ${m.both} days both years have)` : ''),
+      since ? hvSolarVs(m.mine, m.avg, since) : ''].filter(s => s && !s.startsWith(' ('));
+    return vs.length ? ` That's ${vs.join(', and ')}.` : '';
   };
-  const total = (from, to) => span(from, to).kwh || 0;
+  // "Last 30 days: 185 kWh, 6.2 kWh a day."
+  const sofar = (lead, from, to) => {
+    const s = span(from, to);
+    return `${lead}: ${hvSolarEnergy(s.kwh || 0)}` + (s.had > 1 ? `, ${hvSolarEnergy(s.kwh / s.had)} a day.` : '.');
+  };
   let note;
   if (empty) note = 'No history yet.';
   else if (p.key === 'day') {
     const from = addDays(today, -(p.bars - 1)), to = addDays(today, 1);
-    note = `Last 30 days: ${hvSolarEnergy(total(from, to))}.` + versus(matched(from, to), 'the same days last year');
+    note = sofar('Last 30 days', from, to) + versus(matched(from, to), 'the same days last year');
   } else if (p.key === 'week') {
     const from = addDays(today, -((today.getDay() + 6) % 7) - 7 * (p.bars - 1)), to = addDays(today, 1);
-    note = `Last 12 weeks: ${hvSolarEnergy(total(from, to))}.` + versus(matched(from, to), 'the same weeks last year');
+    note = sofar('Last 12 weeks', from, to) + versus(matched(from, to), 'the same weeks last year');
   } else if (p.key === 'month') {
     const m = new Date(today.getFullYear(), today.getMonth(), 1), to = addDays(today, 1);
     const lm = new Date(today.getFullYear(), today.getMonth() - 1, 1);
     const label = d => `${HV_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-    note = `${label(m)} so far: ${hvSolarEnergy(total(m, to))}.` + versus(matched(m, to), `the same days of ${label(new Date(m.getFullYear() - 1, m.getMonth(), 1))}`)
-      + ` ${label(lm)}: ${hvSolarEnergy(total(lm, m))}.` + versus(matched(lm, m), label(new Date(lm.getFullYear() - 1, lm.getMonth(), 1)));
+    note = sofar(`${label(m)} so far`, m, to) + versus(matched(m, to), `the same days of ${label(new Date(m.getFullYear() - 1, m.getMonth(), 1))}`)
+      + ' ' + sofar(label(lm), lm, m) + versus(matched(lm, m), label(new Date(lm.getFullYear() - 1, lm.getMonth(), 1)));
   } else {
     const y = new Date(today.getFullYear(), 0, 1), to = addDays(today, 1);
-    note = `${today.getFullYear()} so far: ${hvSolarEnergy(total(y, to))}.` + versus(matched(y, to), `the same days of ${today.getFullYear() - 1}`);
+    note = sofar(`${today.getFullYear()} so far`, y, to) + versus(matched(y, to), `the same days of ${today.getFullYear() - 1}`);
   }
   const yoy = bars.some(b => b.prev != null);
   const gaps = bars.some(b => b.short || (yoy && b.prevShort));
-  return { bars, max, note, yoy, empty, gaps, dense: bars.length > 14 };
+  return { bars, max, note, yoy, empty, gaps, dense: bars.length > 14, avg: longRun && bars.some(b => b.avg != null) ? first.slice(0, 4) : null };
 }
 
-/** A bar's and last year's bar's heights, 0 to 1 of the tallest, or null for none (a sliver for a tiny one). */
+/** A bar's, last year's bar's and the average's heights, 0 to 1 of the tallest, or null for none (a sliver for a tiny bar). */
 function hvSolarHeights(trend, bar) {
   const f = x => (x == null || !trend.max ? null : Math.max(0.02, x / trend.max));
-  return { v: f(bar.kwh), p: f(bar.prev) };
+  return { v: f(bar.kwh), p: f(bar.prev), a: bar.avg == null || !trend.max ? null : bar.avg / trend.max };
 }
 
 /** A bar's hover text: what it made, a year earlier, and any days missing. */
 function hvSolarTip(b) {
   const miss = n => (n ? ` (${n} day${n === 1 ? '' : 's'} missing)` : '');
-  return `${b.title}: ${b.kwh != null ? hvSolarEnergy(b.kwh) + miss(b.short) : 'no data'}${b.prev != null ? `, a year earlier ${hvSolarEnergy(b.prev)}${miss(b.prevShort)}` : ''}`;
+  return `${b.title}: ${b.kwh != null ? hvSolarEnergy(b.kwh) + miss(b.short) : 'no data'}${b.prev != null ? `, a year earlier ${hvSolarEnergy(b.prev)}${miss(b.prevShort)}` : ''}${b.avg != null ? `, on average ${hvSolarEnergy(b.avg)}` : ''}`;
 }
 
 /** A bar's classes: is-partial when it's missing days. */
@@ -641,13 +665,15 @@ function hvSolarBarClass(base, kwh, short) {
 /** A chart as markup for home-view.css (Home Remote builds the same with h()). */
 function hvSolarChartHtml(trend) {
   const cols = trend.bars.map(b => {
-    const { v, p } = hvSolarHeights(trend, b);
+    const { v, p, a } = hvSolarHeights(trend, b);
     return `<div class="ha-solar-col" title="${hvEsc(hvSolarTip(b))}"><div class="ha-solar-bars">${
+      a != null ? `<span class="ha-solar-avg" style="--a: ${a.toFixed(3)}"></span>` : ''}${
       trend.yoy ? `<span class="${hvSolarBarClass('ha-solar-prev', b.prev, b.prevShort)}"${p != null ? ` style="--v: ${p.toFixed(3)}"` : ''}></span>` : ''}<span class="${hvSolarBarClass('ha-solar-bar', b.kwh, b.short)}"${v != null ? ` style="--v: ${v.toFixed(3)}"` : ''}></span></div><span class="ha-solar-x">${hvEsc(b.label)}</span></div>`;
   }).join('');
   const said = trend.bars.filter(b => b.kwh != null).map(b => `${b.title} ${hvSolarEnergy(b.kwh)}`).join(', ');
-  const legend = trend.yoy || trend.gaps ? `<div class="ha-solar-legend"><span class="ha-solar-key">${trend.yoy ? 'This year' : 'Made'}</span>${
-    trend.yoy ? '<span class="ha-solar-key is-prev">A year earlier</span>' : ''}${trend.gaps ? '<span class="ha-solar-key is-partial">Missing days</span>' : ''}</div>` : '';
+  const legend = trend.yoy || trend.gaps || trend.avg ? `<div class="ha-solar-legend"><span class="ha-solar-key">${trend.yoy ? 'This year' : 'Made'}</span>${
+    trend.yoy ? '<span class="ha-solar-key is-prev">A year earlier</span>' : ''}${
+    trend.avg ? `<span class="ha-solar-key is-avg">Average since ${hvEsc(trend.avg)}</span>` : ''}${trend.gaps ? '<span class="ha-solar-key is-partial">Missing days</span>' : ''}</div>` : '';
   return `<p class="ha-solar-note">${hvEsc(trend.note)}</p>${trend.empty ? '' : `<div class="ha-solar-chart${trend.dense ? ' is-dense' : ''}" role="img" aria-label="${hvEsc(said)}"><span class="ha-solar-max">${hvEsc(hvSolarEnergy(trend.max))}</span>${cols}</div>${legend}`}`;
 }
 

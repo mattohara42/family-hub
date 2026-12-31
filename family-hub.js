@@ -9645,8 +9645,9 @@ function haSolarTabsHtml(statId) {
 
 /** A trend tab of the solar sheet: the chart or why there isn't one. */
 function haSolarTrendHtml(statId) {
-  haSolarLoad(_haSolarPeriod, statId);
-  const c = _haSolarStats[_haSolarPeriod] || {};
+  // Every tab reads the whole daily history (the averages need all of it), so one read serves all four.
+  haSolarLoad('year', statId);
+  const c = _haSolarStats.year || {};
   return c.rows ? hvSolarChartHtml(hvSolarTrend(_haSolarPeriod, c.rows))
     : c.err ? `<p class="ha-view-hint">Couldn't read the history: ${esc(c.err)}</p>`
     : '<p class="ha-view-hint">Loading the history…</p>';
@@ -9688,7 +9689,7 @@ function haSolarSheet(ids) {
       + (d.totals.length ? `<h4 class="ha-solar-group">Totals</h4>${rows(d.totals)}` : '')
       + (d.inverters.length ? `<h4 class="ha-solar-group">Each inverter, now</h4>${rows(d.inverters)}` : '')
       + (!d.totals.length && !d.inverters.length ? '<p class="ha-view-hint">Home Assistant shares nothing more about the panels yet.</p>' : '');
-    return { now: d.now, html };
+    return { now: '', html };   // the lead under the tabs says what the title's line would
   }
   const d = hvSolarDetail({ watts: haNum(s.power), todayKwh: haNum(s.today), live, inverters: [] });
   return { now: d.now, html: haSolarTabsHtml(statId) + haSolarTrendHtml(statId) };
