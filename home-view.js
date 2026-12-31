@@ -463,7 +463,7 @@ function hvSolarNowHtml(sky, text) {
 // draws it. Where the panels sit and which inverter channel runs each one is
 // house data, so it lives in each app's own settings (Home Remote's
 // config.json, the Hub's Settings, Home Assistant tab), never in the code:
-// { "panelW": 350, "groups": [{ "name": "Over the sunroom",
+// { "panelW": 350, "groups": [{ "name": "Over the garage",
 //   "panels": [{ "x": 0, "y": 0, "id": "sensor.<…>_power_ch_1" }, …] }, …] }.
 // x and y count panels from the group's top left, in halves for a staggered row.
 // panelW is the watts that fill a panel to the top (350 if left out).
@@ -483,15 +483,18 @@ function hvSolarRoofParse(value) {
   const panelW = raw.panelW == null ? 350 : raw.panelW;
   if (!Number.isInteger(panelW) || panelW < 50 || panelW > 1000) throw new Error('"panelW" must be a whole number of watts from 50 to 1000.');
   let count = 0;
+  const seen = new Set();
   const groups = raw.groups.map((g, gi) => {
     const where = `Roof section ${gi + 1}`;
     if (!g || typeof g !== 'object' || typeof g.name !== 'string' || !g.name.trim() || g.name.trim().length > 40) throw new Error(`${where} needs a "name" of up to 40 characters.`);
     if (!Array.isArray(g.panels) || !g.panels.length || g.panels.length > 60) throw new Error(`${where} needs "panels": a list of 1 to 60.`);
     count += g.panels.length;
     const panels = g.panels.map((p, pi) => {
-      const ok = n => typeof n === 'number' && Number.isFinite(n) && n >= -1 && n <= 40;
+      const ok = n => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 40;
       if (!p || typeof p !== 'object' || !ok(p.x) || !ok(p.y)) throw new Error(`${where}, panel ${pi + 1}: "x" and "y" must be numbers from 0 to 40.`);
       if (typeof p.id !== 'string' || !HV_ROOF_CHANNEL.test(p.id)) throw new Error(`${where}, panel ${pi + 1}: "id" must be an inverter channel's power sensor, like sensor.inverter_1_power_ch_1.`);
+      if (seen.has(p.id)) throw new Error(`${where}, panel ${pi + 1}: ${p.id} is already on another panel.`);
+      seen.add(p.id);
       return { x: Math.round(p.x * 2) / 2, y: Math.round(p.y * 2) / 2, id: p.id };
     });
     return { name: g.name.trim(), panels };

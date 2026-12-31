@@ -464,7 +464,7 @@ button.ha-scene-more {
 .ha-solar-now-sub { color: var(--muted); font-size: var(--text-md); }
 /* The roof: each panel where it sits, filled from the bottom by what it makes now. */
 .ha-roof { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 22px; margin-bottom: 14px; }
-.ha-roof-group { flex: 0 0 auto; }
+.ha-roof-group { flex: 0 1 auto; max-width: 100%; overflow-x: auto; }
 .ha-roof-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: var(--text-sm); }
 .ha-roof-name { color: var(--muted); }
 .ha-roof-w { font-weight: var(--weight-semi); font-variant-numeric: tabular-nums; }

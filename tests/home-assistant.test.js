@@ -880,6 +880,8 @@ test("hvSolarRoofParse and hvSolarRoofHtml: a checked layout, each panel filled 
   a.throws(() => hvSolarRoofParse('{'), /valid JSON/);
   a.throws(() => hvSolarRoofParse({ groups: [] }), /1 to 8/);
   a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'light.kitchen' }] }] }), /inverter channel/);
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }, { x: 1, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /already on another panel/);
+  a.throws(() => hvSolarRoofParse({ groups: [{ name: 'A', panels: [{ x: -1, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /0 to 40/);
   a.throws(() => hvSolarRoofParse({ panelW: 5, groups: [{ name: 'A', panels: [{ x: 0, y: 0, id: 'sensor.i_power_ch_1' }] }] }), /panelW/);
   const watts = { 'sensor.inverter_1_power_ch_1': 175, 'sensor.inverter_1_power_ch_2': 400.4 };
   const model = hvSolarRoofModel(layout, id => watts[id] ?? null);

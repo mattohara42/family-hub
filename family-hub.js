@@ -9675,7 +9675,8 @@ function haSolarNowLead(ids, s, live) {
 function haSolarRoofHtml() {
   let layout = null;
   try { layout = hvSolarRoofParse(haConfig.solarRoof); } catch { return ''; }
-  return hvSolarRoofHtml(hvSolarRoofModel(layout, id => (haIsLive(haAll[id]) ? haNum(id) : null)));
+  const hidden = haConfig.hidden || [];
+  return hvSolarRoofHtml(hvSolarRoofModel(layout, id => (hidden.includes(id) ? null : haNum(id))));
 }
 
 /**
