@@ -815,4 +815,5 @@ test("hvFitRow: hides from the end behind +N, never a kept button", () => {
   a.deepEqual(run(mk(3), 3), { shown: [0, 1, 2], more: '' });
   a.deepEqual(run(mk(5), 3), { shown: [0, 1], more: '+3' });
   a.deepEqual(run(mk(3), 1), { shown: [0], more: '+2' });   // the summer or winter switch stays
+  a.deepEqual(run(mk(1), 0), { shown: [0], more: '' });     // a lone button is never swapped for "+1"
 });

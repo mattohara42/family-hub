@@ -382,12 +382,12 @@ function hvSolarDetail({ watts, todayKwh, lifetimeKwh, peakW, live, inverters })
  * too small for it: hide buttons from the end until the rest fit, and show the
  * row's "+N" button in their place (it opens the room's sheet, which has them
  * all). `over()` says whether the row still overflows; `keep` buttons never
- * hide (a fan's summer or winter switch).
+ * hide (a fan's summer or winter switch). A row of one button never hides it.
  */
 function hvFitRow(items, more, over, keep = () => false) {
   items.forEach(el => { el.hidden = false; });
   if (more) more.hidden = true;
-  if (!over()) return;
+  if (items.length < 2 || !over()) return;   // a lone button always shows: "+1" in its place says less
   let hidden = 0;
   if (more) more.hidden = false;
   for (let i = items.length - 1; i >= 0 && over(); i--) {
@@ -440,15 +440,18 @@ function hvFitScenes(root) {
   (root || document).querySelectorAll('.ha-rtile-fan').forEach(row => {
     const chips = [...row.querySelectorAll('.ha-scene')];
     const more = row.querySelector('.ha-scene-more');
+    const name = row.querySelector('.ha-fan-name');
+    if (name) name.hidden = false;
     if (!row.clientWidth) { chips.forEach(c => { c.hidden = false; }); if (more) more.hidden = true; return; }
-    // One line: anything that wrapped below the first button, or past the row's end, is over.
-    hvFitRow(chips, more, () => {
-      const shown = [...row.children].filter(el => !el.hidden);
-      if (!shown.length) return false;
+    // One line, by the scenes' rule: anything below or past the row's edge is over.
+    const over = () => {
       const r = row.getBoundingClientRect();
-      const top = shown[0].getBoundingClientRect().top;
-      return shown.some(el => { const b = el.getBoundingClientRect(); return b.top > top + 4 || b.right > r.right + 1; });
-    }, el => el.classList.contains('ha-fan-season'));
+      return [...row.children].some(el => { if (el.hidden) return false; const b = el.getBoundingClientRect(); return b.bottom > r.bottom + 1 || b.right > r.right + 1; });
+    };
+    chips.forEach(c => { c.hidden = false; });
+    if (more) more.hidden = true;
+    if (name && over()) name.hidden = true;   // the fan's name gives way first; its sheet has it
+    hvFitRow(chips, more, over, el => el.classList.contains('ha-fan-season'));
   });
 }
 
