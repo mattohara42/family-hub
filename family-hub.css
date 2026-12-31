@@ -4996,6 +4996,7 @@ html:not(.touch-input) .ha-camtile:hover { border-color: var(--accent); }
   display: flex; align-items: center; justify-content: center;
   font-size: 2.4rem; opacity: .5;
 }
+.ha-camtile.no-pic .ha-camtile-live ~ .ha-camtile-ph { display: none; }   /* a grab's stream is playing */
 .ha-camtile.no-pic .ha-camtile-play { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
 
 /* Find…: one big button per person in the sheet. A tap rings their phone. */

@@ -9361,7 +9361,8 @@ function renderHaView() {
     if (plan.loose.length) rooms.push({ id: HA_LOOSE_ROOM, name: 'No room yet', ids: plan.loose, scenes: [] });
     rooms.push(...all.filter(r => haRoomOffline(r)));
     _haPlan = { plan, rooms };
-    _haRoomColors = haRoomColors(rooms);
+    // Colors from Home Assistant's order, not the shown one, so a room keeps its color when another drops offline.
+    _haRoomColors = haRoomColors(plan.loose.length ? [...all, { id: HA_LOOSE_ROOM, name: 'No room yet' }] : all);
     body.classList.add('is-compact');
     // Cameras get their own column of pictures down the right, beside the rooms,
     // so the strip keeps its room for the chips (smoke and CO, the appliances).
@@ -9461,7 +9462,7 @@ function haStripHtml(s, byName, opts = {}) {
   }
   haApplianceChips(s.appliance, haReg, haAll).forEach((c, i) => {
     _haLists['app' + i] = { title: c.name, ids: c.ids };
-    const busy = c.left || /run|wash|dry|rins|spin|cook|heat/i.test(c.word);
+    const busy = hvApplianceBusy(c);
     out.push(haChip({ icon: '🧺', name: c.name, value: hvApplianceValue(c), tone: busy ? 'on' : '', act: 'list', list: 'app' + i }));
   });
   sorted(s.vacuum).forEach(id => {
@@ -9536,7 +9537,8 @@ function haRoomTile(room) {
  */
 function haRoomOffline(room) {
   if (!room || room.id === HA_LOOSE_ROOM) return false;
-  const ids = room.ids || [];
+  const hidden = new Set(haConfig.hidden || []);
+  const ids = (room.ids || []).filter(id => !hidden.has(id));
   return ids.some(id => haEntityDomain(id) === 'light') && !ids.some(id => haIsLive(haAll[id]));
 }
 
@@ -10780,7 +10782,7 @@ function setupHaView() {
     if (act === 'solar') { _haSolarPeriod = 'now'; openHaSheet({ kind: 'solar' }); return; }
     if (act === 'solarperiod') { _haSolarPeriod = el.dataset.period; renderHaSheet(); return; }
     if (act === 'find') { openHaSheet({ kind: 'find' }); return; }
-    if (act === 'ring') { haRingPhone(el.dataset.eid); return; }
+    if (act === 'ring') { if (!el.disabled) haRingPhone(el.dataset.eid); return; }
     if (act === 'scene') { haViewCall(el.dataset.eid, 'scene', 'turn_on'); return; }
     const tile = el.closest('[data-eid]');
     if (tile) haViewAction(act, tile.dataset.eid, el);

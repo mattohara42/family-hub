@@ -943,7 +943,9 @@ test("hvFindWho names the person a find-my-phone script rings", () => {
   a.equal(hvFindWho("Find mommy's phone"), "Mommy");
   a.equal(hvFindWho("Find Sam’s phone"), "Sam");
   a.equal(hvFindWho("Find daddy's phone"), "Daddy");
-  a.equal(hvFindWho("script.find_alexs_phone"), "Script.find_alexs_phone");   // no friendly name: still something to tap
+  a.equal(hvFindWho("Find Karen's iPhone"), "Karen");
+  a.equal(hvFindWho("Find James' phone"), "James");
+  a.equal(hvFindWho("script.find_alex_phone"), "Alex");   // no friendly name: the id's middle
   a.equal(hvFindWho(""), "Phone");
 });
 
@@ -963,6 +965,10 @@ test("hvApplianceValue: a running appliance shows only its time left", () => {
   a.equal(hvApplianceValue({ word: "Running", left: "13 min left" }), "13 min left");
   a.equal(hvApplianceValue({ word: "Ready", left: "28 min left" }), "Ready · 28 min left");
   a.equal(hvApplianceValue({ word: "Off", left: "" }), "Off");
+  const { hvApplianceBusy } = require('../home-view.js');
+  a.equal(hvApplianceBusy({ word: "Ready", left: "28 min left" }), false);   // a picked cycle, not started
+  a.equal(hvApplianceBusy({ word: "Rinsing", left: "" }), true);
+  a.equal(hvApplianceBusy({ word: "", left: "5 min left" }), true);
 });
 
 test("haApplianceChips: LG's initial and end read as Ready and Done", () => {
