@@ -4,7 +4,7 @@
 |---|---|
 | **State** | active |
 | **Updated** | 2026-12-31 |
-| **Last change** | Find-my-phone chips in the Home view's status strip for Home Assistant scripts named find_<someone>_phone (PR 200, merged on Matt's yes 2026-12-31). The solar card PR (199) is still open and needs main merged into it. |
+| **Last change** | Find-my-phone chips in the Home view's status strip for Home Assistant scripts named find_<someone>_phone (PR 200, merged on Matt's yes 2026-12-31). |
 | **Blocked on Matt** | Add the find_karens_phone script (alias "Find mommy's phone") in Home Assistant, publish on Netlify and tap Update wall panel now. Merge the card cleanup PR, publish on Netlify and tap Update wall panel now. The fan Summer/Winter swap waits until Home Assistant reads the fans' state right (Tuya). Check which way the family room fans turn on Summer, merge the fan chips PR, publish on Netlify and tap Update wall panel now. Merge the Assistant input autofill PR, publish on Netlify, tap Update wall panel now, and delete the saved login in the panel's Chromium. Review and merge the panel voice PR, then publish on Netlify and reload the wall panel. In Home Assistant, take locks, garage doors, doors and the alarm off Settings → Voice assistants → Expose. Earlier: say whether camera live video plays on the Pi, install the Home Assistant theme, add scenes with rooms. |
 | **Next** | Try panel voice on the real house and tune the Assistant's prompt for missed commands. |
 | **Links** | Home view preview: https://claude.ai/artifact/FQfFUoip6DNu9JdLByWZ4q |

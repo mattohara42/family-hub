@@ -84,6 +84,14 @@ const states = {
   'sensor.washer_current_status': { state: 'running', attributes: { friendly_name: 'Washer Current status', device_class: 'enum' } },
   'sensor.washer_remaining_time': { state: '32', attributes: { friendly_name: 'Washer Remaining time', device_class: 'duration', unit_of_measurement: 'min' } },
   'sensor.dryer_current_status':  { state: 'power_off', attributes: { friendly_name: 'Dryer Current status', device_class: 'enum' } },
+  // Solar, as APsystems' ECU Reader names it (an invented ECU id)
+  'sensor.ecu_100000000001_current_power': { state: '2350', attributes: { friendly_name: 'ECU 100000000001 Current Power', device_class: 'power', unit_of_measurement: 'W' } },
+  'sensor.ecu_100000000001_today_energy':  { state: '6.42', attributes: { friendly_name: 'ECU 100000000001 Today Energy', device_class: 'energy', unit_of_measurement: 'kWh' } },
+  'sensor.ecu_100000000001_lifetime_energy': { state: '18234.5', attributes: { friendly_name: 'ECU 100000000001 Lifetime Energy', device_class: 'energy', unit_of_measurement: 'kWh' } },
+  'sensor.ecu_100000000001_lifetime_maximum_power': { state: '5210', attributes: { friendly_name: 'ECU 100000000001 Lifetime Maximum Power', device_class: 'power', unit_of_measurement: 'W' } },
+  'sensor.inverter_800000000001_power_ch_1': { state: '590', attributes: { friendly_name: 'Inverter 800000000001 Power Ch 1', device_class: 'power', unit_of_measurement: 'W' } },
+  'sensor.inverter_800000000001_power_ch_2': { state: '585', attributes: { friendly_name: 'Inverter 800000000001 Power Ch 2', device_class: 'power', unit_of_measurement: 'W' } },
+  'sensor.inverter_800000000002_power_ch_1': { state: 'unavailable', attributes: { friendly_name: 'Inverter 800000000002 Power Ch 1', device_class: 'power', unit_of_measurement: 'W' } },
   'vacuum.roomba':           { state: 'docked', attributes: { friendly_name: 'Roomba', battery_level: 100, supported_features: 8192 | 4 | 16 } },
 };
 
@@ -102,7 +110,8 @@ const AREAS = [
   { area_id: 'primary_bedroom', name: 'Primary Bedroom', floor_id: 'upstairs' },
   { area_id: 'family_room', name: 'Family Room', floor_id: 'basement' },
 ];
-const DEVICES = [{ id: 'dev_tv', area_id: 'family_room' }, { id: 'dev_washer', name: 'Washer' }, { id: 'dev_dryer', name: 'Dryer' }];
+const DEVICES = [{ id: 'dev_tv', area_id: 'family_room' }, { id: 'dev_washer', name: 'Washer' }, { id: 'dev_dryer', name: 'Dryer' },
+  { id: 'dev_inv1', name: 'Inverter 800000000001' }, { id: 'dev_inv2', name: 'Inverter 800000000002' }];
 const ENTITY_REG = [
   { ei: 'light.kitchen', ai: 'kitchen' }, { ei: 'light.kitchen_island', ai: 'kitchen' },
   { ei: 'light.kitchen_pendants', ai: 'kitchen' }, { ei: 'switch.coffee_maker', ai: 'kitchen' },
@@ -120,6 +129,13 @@ const ENTITY_REG = [
   { ei: 'sensor.washer_current_status', di: 'dev_washer', pl: 'lg_thinq' },
   { ei: 'sensor.washer_remaining_time', di: 'dev_washer', pl: 'lg_thinq' },
   { ei: 'sensor.dryer_current_status', di: 'dev_dryer', pl: 'lg_thinq' },
+  { ei: 'sensor.ecu_100000000001_current_power', pl: 'apsystems_ecu_reader' },
+  { ei: 'sensor.ecu_100000000001_today_energy', pl: 'apsystems_ecu_reader' },
+  { ei: 'sensor.ecu_100000000001_lifetime_energy', pl: 'apsystems_ecu_reader' },
+  { ei: 'sensor.ecu_100000000001_lifetime_maximum_power', pl: 'apsystems_ecu_reader' },
+  { ei: 'sensor.inverter_800000000001_power_ch_1', di: 'dev_inv1', pl: 'apsystems_ecu_reader' },
+  { ei: 'sensor.inverter_800000000001_power_ch_2', di: 'dev_inv1', pl: 'apsystems_ecu_reader' },
+  { ei: 'sensor.inverter_800000000002_power_ch_1', di: 'dev_inv2', pl: 'apsystems_ecu_reader' },
   { ei: 'vacuum.roomba', pl: 'roomba' },
 ];
 
