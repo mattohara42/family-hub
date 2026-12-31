@@ -9329,7 +9329,7 @@ function renderHaView() {
     _haPlan = { plan, rooms };
     _haRoomColors = haRoomColors(rooms);
     body.classList.add('is-compact');
-    parts.push(haHeroHtml(plan, rooms, byName));
+    parts.push(haHeroHtml(plan, rooms, byName, visible));
     parts.push(rooms.length
       ? `<div class="ha-roomgrid" id="haRoomGrid">${rooms.map(r => haRoomTile(r)).join('')}</div>`
       : '<div class="ha-view-empty"><p>No rooms yet. Give your lights a room in Home Assistant under Settings → Areas, labels &amp; zones, then tap refresh.</p></div>');
@@ -9364,6 +9364,7 @@ function haLiveRelevant(id, st) {
   if (HA_ROOM_DOMAINS.includes(d) || d === 'scene' || d === 'camera') return true;
   if ((haConfig.entities || []).some(e => e.id === id)) return true;
   if (haStatusKind(id, st, haReg)) return true;
+  if (d === 'sensor' && Object.values(haSolarIds([id])).includes(id)) return true;   // the solar card
   const dc = st && st.attributes && st.attributes.device_class;
   return d === 'sensor' && ['temperature', 'humidity'].includes(dc) && !!(haReg && haReg.areaOf[id]);
 }
@@ -9542,7 +9543,21 @@ function haRecentScene(ids) {
   return bestT && Date.now() - bestT < HA_SCENE_RECENT_MS ? best : '';
 }
 
-function haHeroHtml(plan, rooms, byName) {
+/** The house's solar sensors ({ power, today } ids, or '') among the ids the view shows. */
+function haSolarIds(ids) {
+  return hvSolarIds((ids || Object.keys(haAll)).filter(id => !(haReg && haReg.skip.has(id))), id => (haReg && haReg.platform[id]) || '');
+}
+
+/** The solar card, or '' when Home Assistant has no solar sensors (home-view.js hvSolarText). */
+function haSolarHtml(ids) {
+  const { power, today } = haSolarIds(ids);
+  if (!power && !today) return '';
+  const num = id => { const st = haAll[id]; const v = st && haIsLive(st) ? Number(st.state) : NaN; return Number.isFinite(v) ? v : null; };
+  const live = [power, today].some(id => id && haIsLive(haAll[id]));
+  return hvHeroSolarHtml(hvSolarText({ watts: power ? num(power) : null, todayKwh: today ? num(today) : null, live }), live);
+}
+
+function haHeroHtml(plan, rooms, byName, ids) {
   const roomLights = r => (r.id === HA_LOOSE_ROOM ? r.ids : haRoomLights(r.id))
     .filter(id => haEntityDomain(id) === 'light' && haIsLive(haAll[id]));
   const lights = rooms.flatMap(roomLights);
@@ -9563,7 +9578,7 @@ function haHeroHtml(plan, rooms, byName) {
     });
   }).join('');
   return `<div class="ha-hero">
-    ${hvHeroLightsHtml({ on, lit, rooms: rooms.length })}${climate}
+    ${hvHeroLightsHtml({ on, lit, rooms: rooms.length })}${climate}${haSolarHtml(ids)}
     <div class="ha-strip">${haStripHtml(plan.status, byName, { noClimate: true })}</div>
   </div>`;
 }

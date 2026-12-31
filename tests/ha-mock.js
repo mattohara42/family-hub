@@ -84,6 +84,9 @@ const states = {
   'sensor.washer_current_status': { state: 'running', attributes: { friendly_name: 'Washer Current status', device_class: 'enum' } },
   'sensor.washer_remaining_time': { state: '32', attributes: { friendly_name: 'Washer Remaining time', device_class: 'duration', unit_of_measurement: 'min' } },
   'sensor.dryer_current_status':  { state: 'power_off', attributes: { friendly_name: 'Dryer Current status', device_class: 'enum' } },
+  // Solar, as APsystems' ECU Reader names it (an invented ECU id)
+  'sensor.ecu_100000000001_current_power': { state: '2350', attributes: { friendly_name: 'ECU 100000000001 Current Power', device_class: 'power', unit_of_measurement: 'W' } },
+  'sensor.ecu_100000000001_today_energy':  { state: '6.42', attributes: { friendly_name: 'ECU 100000000001 Today Energy', device_class: 'energy', unit_of_measurement: 'kWh' } },
   'vacuum.roomba':           { state: 'docked', attributes: { friendly_name: 'Roomba', battery_level: 100, supported_features: 8192 | 4 | 16 } },
 };
 
@@ -120,6 +123,8 @@ const ENTITY_REG = [
   { ei: 'sensor.washer_current_status', di: 'dev_washer', pl: 'lg_thinq' },
   { ei: 'sensor.washer_remaining_time', di: 'dev_washer', pl: 'lg_thinq' },
   { ei: 'sensor.dryer_current_status', di: 'dev_dryer', pl: 'lg_thinq' },
+  { ei: 'sensor.ecu_100000000001_current_power', pl: 'apsystems_ecu_reader' },
+  { ei: 'sensor.ecu_100000000001_today_energy', pl: 'apsystems_ecu_reader' },
   { ei: 'vacuum.roomba', pl: 'roomba' },
 ];
 

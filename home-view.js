@@ -275,6 +275,58 @@ function hvHeroClimateHtml(c) {
     </button>`;
 }
 
+// ── Solar ──
+
+// Integrations whose sensors report the house's solar panels, and the two
+// sensors read from them: what the panels make now (watts) and so far today
+// (kWh). APsystems' ECU Reader (HAEdwin's) names them "<ECU> Current Power"
+// and "<ECU> Today Energy", so their entity ids end as below.
+const HV_SOLAR_PLATFORMS = ['apsystems_ecu_reader'];
+const HV_SOLAR_POWER = /^sensor\.[a-z0-9_]+_current_power$/;
+const HV_SOLAR_TODAY = /^sensor\.[a-z0-9_]+_today_energy$/;
+
+/**
+ * The solar sensors among `ids`: { power, today }, each an entity id or ''.
+ * `platformOf(id)` names an entity's integration (Home Assistant's entity
+ * registry), so a light's power sensor never passes for the panels.
+ */
+function hvSolarIds(ids, platformOf) {
+  const ours = (ids || []).filter(id => HV_SOLAR_PLATFORMS.includes(platformOf(id) || '')).sort();
+  return { power: ours.find(id => HV_SOLAR_POWER.test(id)) || '', today: ours.find(id => HV_SOLAR_TODAY.test(id)) || '' };
+}
+
+/**
+ * What the solar card says: { producing, big, unit, sub (lines) }, from
+ * { watts, todayKwh } (numbers or null) and live (the reader answers). While
+ * the panels make power it shows the power now. After dark it shows what they
+ * made today, so 0 W never reads as a fault.
+ */
+function hvSolarText({ watts, todayKwh, live }) {
+  if (!live) return { producing: false, big: '–', unit: '', sub: ['Offline'] };
+  const kwh = v => (v >= 100 ? String(Math.round(v)) : v.toFixed(1));
+  const today = todayKwh != null && Number.isFinite(todayKwh) ? Math.max(0, todayKwh) : null;
+  const w = watts != null && Number.isFinite(watts) ? Math.round(watts) : 0;
+  if (w > 0) {
+    return {
+      producing: true, big: w >= 1000 ? (w / 1000).toFixed(1) : String(w), unit: w >= 1000 ? 'kW' : 'W',
+      sub: ['Producing now', ...(today != null ? [kwh(today) + ' kWh today'] : [])],
+    };
+  }
+  if (today != null) return { producing: false, big: kwh(today), unit: 'kWh', sub: ['made today', 'Not producing now'] };
+  return { producing: false, big: '0', unit: 'W', sub: ['Not producing now'] };
+}
+
+/** The solar card, from hvSolarText()'s answer and live. It's read-only: no tap. */
+function hvHeroSolarHtml(s, live = true) {
+  const cls = ['ha-hero-card', 'ha-hero-solar', s.producing && 'has-on', !live && 'is-offline'].filter(Boolean).join(' ');
+  return `<div class="${cls}" role="group" aria-label="Solar">
+      <span class="ha-hero-name">Solar</span>
+      <span class="ha-hero-big">${hvEsc(s.big)}${s.unit ? `<span class="ha-hero-unit">${hvEsc(s.unit)}</span>` : ''}</span>
+      <span class="ha-hero-sub">${(s.sub || []).map(hvEsc).join('<br>')}</span>
+      <span class="ha-hero-icon">${hvIcon('sun-medium')}</span>
+    </div>`;
+}
+
 /**
  * Hide the light buttons that don't fit their tile and count them in its "+N"
  * button. Needs layout: call it after drawing and on resize.
@@ -336,5 +388,6 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
     hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes,
+    HV_SOLAR_PLATFORMS, hvSolarIds, hvSolarText, hvHeroSolarHtml,
   };
 }

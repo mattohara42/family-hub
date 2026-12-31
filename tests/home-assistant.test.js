@@ -725,3 +725,23 @@ test('haHsRgb and haKelvinRgb: swatch colors', () => {
   const warm = haKelvinRgb(2200), cool = haKelvinRgb(6500);
   a.ok(warm[2] < 120 && cool[2] > 240);
 });
+
+// Solar: home-view.js, shared with Home Remote
+const { hvSolarIds, hvSolarText, hvHeroSolarHtml } = require('../home-view.js');
+
+test("hvSolarIds: the ECU's power and today sensors, never another integration's", () => {
+  const pl = { 'sensor.ecu_1_current_power': 'apsystems_ecu_reader', 'sensor.ecu_1_today_energy': 'apsystems_ecu_reader',
+    'sensor.ecu_1_lifetime_energy': 'apsystems_ecu_reader', 'sensor.lamp_current_power': 'tplink' };
+  a.deepEqual(hvSolarIds(Object.keys(pl), id => pl[id]), { power: 'sensor.ecu_1_current_power', today: 'sensor.ecu_1_today_energy' });
+  a.deepEqual(hvSolarIds(['sensor.lamp_current_power'], id => pl[id]), { power: '', today: '' });
+});
+
+test("hvSolarText: power by day, today's total after dark, offline when the reader is down", () => {
+  a.deepEqual(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }), { producing: true, big: '2.4', unit: 'kW', sub: ['Producing now', '6.4 kWh today'] });
+  a.deepEqual(hvSolarText({ watts: 640, todayKwh: null, live: true }), { producing: true, big: '640', unit: 'W', sub: ['Producing now'] });
+  a.deepEqual(hvSolarText({ watts: 0, todayKwh: 18.27, live: true }), { producing: false, big: '18.3', unit: 'kWh', sub: ['made today', 'Not producing now'] });
+  a.deepEqual(hvSolarText({ watts: 0.2, todayKwh: null, live: true }), { producing: false, big: '0', unit: 'W', sub: ['Not producing now'] });
+  a.equal(hvSolarText({ watts: 500, todayKwh: 3, live: false }).sub[0], 'Offline');
+  const html = hvHeroSolarHtml(hvSolarText({ watts: 2350, todayKwh: 6.42, live: true }));
+  a.ok(html.includes('has-on') && html.includes('2.4<span class="ha-hero-unit">kW</span>'));
+});
