@@ -373,8 +373,50 @@ function hvSolarDetail({ watts, todayKwh, lifetimeKwh, peakW, live, inverters })
   ].filter(Boolean);
   const rows = (inverters || []).slice().sort((x, y) => String(x.name).localeCompare(String(y.name), 'en', { numeric: true }))
     // After dark the inverters stop reporting, so a missing reading then isn't a fault.
-    .map(i => ({ name: i.name, value: ok(i.watts) ? hvSolarPower(Math.max(0, i.watts)) : t.producing ? 'Offline' : 'No reading' }));
-  return { now, totals, inverters: rows };
+    .map(i => ({ name: i.name, full: String(i.name), value: ok(i.watts) ? hvSolarPower(Math.max(0, i.watts)) : t.producing ? 'Offline' : 'No reading' }));
+  // Short names, with more digits wherever two would read the same.
+  for (let keep = 4; keep <= 12; keep += 2) {
+    const short = rows.map(r => hvSolarShortName(r.full, keep));
+    if (new Set(short).size === short.length || keep === 12) { rows.forEach((r, i) => { r.name = short[i]; }); break; }
+  }
+  return { now, totals, stats: totals.map(x => hvSolarStatView(x.label === 'Best output so far' ? 'Best output' : x.label, x.value)), inverters: rows };
+}
+
+/** A long serial number in a name, cut to its last `keep` digits: "Inverter 123456789012" reads "Inverter …9012". */
+function hvSolarShortName(name, keep = 4) {
+  return String(name).replace(/\d{8,}/g, d => '…' + d.slice(-keep));
+}
+
+/** "10.8 kWh" as { num: '10.8', unit: 'kWh' }, for a big number with a small unit. */
+function hvSolarSplit(value) {
+  const m = /^(.*\S)\s+(kWh|kW|W)$/.exec(String(value));
+  return m ? { num: m[1], unit: m[2] } : { num: String(value), unit: '' };
+}
+
+/**
+ * A headline number on the solar sheet: { label, num, unit, sub, chips, fine }.
+ * Each chip is { tone ('up', 'down' or 'same'), text, title }; fine is small print under them.
+ */
+function hvSolarStatView(label, value, sub = '', chips = []) {
+  const { num, unit } = hvSolarSplit(value);
+  return { label, num, unit, sub, chips, fine: '' };
+}
+
+/** A chip for a change against something: "▲ 12% vs last year". Null when there's nothing to compare. */
+function hvSolarChip(cur, prev, what, title = '') {
+  if (!(prev > 0)) return null;
+  const pct = Math.round((cur - prev) / prev * 100);
+  if (Math.abs(pct) < 1) return { tone: 'same', text: `Same as ${what}`, title };
+  return { tone: pct > 0 ? 'up' : 'down', text: `${pct > 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs ${what}`, title };
+}
+
+/** Headline numbers as markup for home-view.css (Home Remote builds the same with h()); label names the group for a screen reader. */
+function hvSolarStatsHtml(stats, label = '') {
+  if (!stats || !stats.length) return '';
+  return `<div class="ha-solar-stats"${label ? ` role="group" aria-label="${hvEsc(label)}"` : ''}>${stats.map(s => `<div class="ha-solar-stat"><span class="ha-solar-stat-label">${hvEsc(s.label)}</span><span class="ha-solar-stat-big">${hvEsc(s.num)}${
+    s.unit ? `<span class="ha-solar-stat-unit">${hvEsc(s.unit)}</span>` : ''}</span>${s.sub ? `<span class="ha-solar-stat-sub">${hvEsc(s.sub)}</span>` : ''}${
+    s.chips.length ? `<span class="ha-solar-chips">${s.chips.map(c => `<span class="ha-solar-chip is-${hvEsc(c.tone)}"${c.title ? ` title="${hvEsc(c.title)}"` : ''}>${hvEsc(c.text)}</span>`).join('')}</span>` : ''}${
+    s.fine ? `<span class="ha-solar-stat-fine">${hvEsc(s.fine)}</span>` : ''}</div>`).join('')}</div>`;
 }
 
 // ── Solar sky ──
@@ -398,7 +440,7 @@ const HV_SKY_PARTS = (() => {
     rays.push(line(r(42 + 18 * c), r(32 + 18 * s), r(42 + 23 * c), r(32 + 23 * s), 'sky-ray'));
   }
   return {
-    sun: [['circle', { cx: 42, cy: 32, r: 13, class: 'sky-sun' }], ...rays],
+    sun: [['circle', { cx: 42, cy: 32, r: 22, class: 'sky-glow' }], ['circle', { cx: 42, cy: 32, r: 13, class: 'sky-sun' }], ...rays],
     moon: [['path', { d: 'M44 17 A15 15 0 1 0 58 40 A12 12 0 1 1 44 17 Z', class: 'sky-moon' }]],
     back: [['path', { d: 'M72 40 H101 A8 8 0 0 0 101 24 A11 11 0 0 0 81 20 A9 9 0 0 0 72 40 Z', class: 'sky-cloud is-back' }]],
     cloud: [['path', { d: 'M48 64 H90 A11 11 0 0 0 90 42 A15 15 0 0 0 62 36 A14 14 0 0 0 48 64 Z', class: 'sky-cloud' }]],
@@ -428,7 +470,9 @@ function hvSolarSky(condition, day, producing) {
     'lightning-rainy': [P.back, P.cloud, P.rain, P.bolt], fog: [light, P.fog], windy: [light, P.wind],
     'windy-variant': [P.cloud, P.wind], exceptional: [P.cloud],
   }[c] || [light];
-  return { word: c ? HV_SKY_WORDS[c] : '', shapes: parts.flat() };
+  // The backdrop behind the picture: a warm day, a grey day or night.
+  const tone = !isDay || c === 'clear-night' ? 'night' : ['', 'sunny', 'partlycloudy', 'windy'].includes(c) ? 'day' : 'grey';
+  return { word: c ? HV_SKY_WORDS[c] : '', shapes: parts.flat(), tone };
 }
 
 /** The sky as an SVG string (Home Remote builds the same with createElementNS). */
@@ -441,18 +485,18 @@ function hvSkySvg(sky) {
  * The Now tab's lead: { big, sub } beside the sky. big is the power now while
  * the panels produce, else "Not producing" or "Offline" (word: true, set in
  * the body face, not the display face meant for numerals); sub is the weather
- * and today's energy.
+ * (today's energy has its own number under the lead).
  */
 function hvSolarNowText({ watts, todayKwh, live, word }) {
   const t = hvSolarText({ watts, todayKwh, live });
   const big = t.producing ? hvSolarPower(watts) : !live ? 'Offline' : 'Not producing';
-  const today = todayKwh != null && Number.isFinite(todayKwh) ? hvSolarEnergy(Math.max(0, todayKwh)) + ' today' : '';
-  return { big, word: !t.producing, sub: [word, today].filter(Boolean).join(' · ') };
+  return { big, word: !t.producing, sub: word || '' };
 }
 
-/** The Now tab's lead as markup: the sky, the power now, the weather and today. */
+/** The Now tab's lead as markup: the sky on its backdrop, the power now (a big number, a small unit), the weather and today. */
 function hvSolarNowHtml(sky, text) {
-  return `<div class="ha-solar-now">${hvSkySvg(sky)}<div class="ha-solar-now-text"><div class="ha-solar-now-big${text.word ? ' is-word' : ''}">${hvEsc(text.big)}</div>${
+  const big = text.word ? hvEsc(text.big) : (({ num, unit }) => hvEsc(num) + (unit ? `<span class="ha-solar-now-unit">${hvEsc(unit)}</span>` : ''))(hvSolarSplit(text.big));
+  return `<div class="ha-solar-now"><div class="ha-solar-skybox is-${hvEsc(sky.tone || 'day')}">${hvSkySvg(sky)}</div><div class="ha-solar-now-text"><div class="ha-solar-now-big${text.word ? ' is-word' : ''}">${big}</div>${
     text.sub ? `<div class="ha-solar-now-sub">${hvEsc(text.sub)}</div>` : ''}</div></div>`;
 }
 
@@ -697,14 +741,18 @@ function hvSolarTrend(period, rows, now = new Date()) {
     return { cur, prev, both, all, mine, avg };
   };
   const bars = [];
-  const push = (label, title, from, to, back) => {
+  const push = (label, title, from, to, back, extra) => {
     const a = span(from, to);
     const b = back ? span(back[0], back[1]) : { kwh: null, short: 0 };
-    bars.push({ label, title, kwh: a.kwh, prev: b.kwh, avg: a.avg, short: a.short, prevShort: b.short });
+    bars.push({ label, title, kwh: a.kwh, prev: b.kwh, avg: a.avg, short: a.short, prevShort: b.short, ...(extra ? extra(a) : {}) });
   };
   if (p.key === 'year') {
+    // Few bars, so each says its total and, under its year, why it's short.
     const y0 = first ? Number(first.slice(0, 4)) : today.getFullYear();
-    for (let y = y0; y <= today.getFullYear(); y++) push(String(y), String(y), new Date(y, 0, 1), new Date(y + 1, 0, 1), null);
+    for (let y = y0; y <= today.getFullYear(); y++) {
+      push(String(y), String(y), new Date(y, 0, 1), new Date(y + 1, 0, 1), null, a => ({
+        sub: a.short ? `${a.short} day${a.short === 1 ? '' : 's'} missing` : y === today.getFullYear() ? 'so far' : '' }));
+    }
   } else if (p.key === 'month') {
     for (let i = p.bars - 1; i >= 0; i--) {
       const m = new Date(today.getFullYear(), today.getMonth() - i, 1);
@@ -741,27 +789,54 @@ function hvSolarTrend(period, rows, now = new Date()) {
     const s = span(from, to);
     return `${lead}: ${hvSolarEnergy(s.kwh || 0)}` + (s.had > 1 ? `, ${hvSolarEnergy(s.kwh / s.had)} a day.` : '.');
   };
-  let note;
+  // The same as a headline number: the total big, a day's worth under it, and
+  // a chip each for last year and the average (their small print in a tooltip).
+  const stat = (lead, from, to) => {
+    const s = span(from, to), m = matched(from, to);
+    const counted = m.both && m.both < m.all ? `Counting the ${m.both} days both years have` : 'The same days a year earlier';
+    const chips = [
+      hvSolarChip(m.cur, m.prev, 'last year', counted),
+      since ? hvSolarChip(m.mine, m.avg, 'average', `The average for these days since ${first.slice(0, 4)}`) : null,
+    ].filter(Boolean);
+    const view = hvSolarStatView(lead, hvSolarEnergy(s.kwh || 0), s.had > 1 ? `${hvSolarEnergy(s.kwh / s.had)} a day` : '', chips);
+    // A tooltip never shows on a touch screen, so a partial comparison says so under the chips.
+    view.fine = chips.length && chips[0].title !== 'The same days a year earlier' && m.prev > 0 ? `Against last year, over the ${m.both} days both years have` : '';
+    return view;
+  };
+  let note, stats = [];
   if (empty) note = 'No history yet.';
   else if (p.key === 'day') {
     const from = addDays(today, -(p.bars - 1)), to = addDays(today, 1);
     note = sofar('Last 30 days', from, to) + versus(matched(from, to), 'the same days last year');
+    stats = [stat('Last 30 days', from, to)];
   } else if (p.key === 'week') {
     const from = addDays(today, -((today.getDay() + 6) % 7) - 7 * (p.bars - 1)), to = addDays(today, 1);
     note = sofar('Last 12 weeks', from, to) + versus(matched(from, to), 'the same weeks last year');
+    stats = [stat('Last 12 weeks', from, to)];
   } else if (p.key === 'month') {
     const m = new Date(today.getFullYear(), today.getMonth(), 1), to = addDays(today, 1);
     const lm = new Date(today.getFullYear(), today.getMonth() - 1, 1);
     const label = d => `${HV_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
     note = sofar(`${label(m)} so far`, m, to) + versus(matched(m, to), `the same days of ${label(new Date(m.getFullYear() - 1, m.getMonth(), 1))}`)
       + ' ' + sofar(label(lm), lm, m) + versus(matched(lm, m), label(new Date(lm.getFullYear() - 1, lm.getMonth(), 1)));
+    stats = [stat(`${label(m)} so far`, m, to), stat(label(lm), lm, m)];
   } else {
     const y = new Date(today.getFullYear(), 0, 1), to = addDays(today, 1);
     note = sofar(`${today.getFullYear()} so far`, y, to) + versus(matched(y, to), `the same days of ${today.getFullYear() - 1}`);
+    stats = [stat(`${today.getFullYear()} so far`, y, to)];
   }
   const yoy = bars.some(b => b.prev != null);
   const gaps = bars.some(b => b.short || (yoy && b.prevShort));
-  return { bars, max, note, yoy, empty, gaps, dense: bars.length > 14, avg: longRun && bars.some(b => b.avg != null) ? first.slice(0, 4) : null };
+  return {
+    bars, max, note, stats, yoy, empty, gaps, dense: bars.length > 14, values: p.key === 'year',
+    avg: longRun && bars.some(b => b.avg != null) ? first.slice(0, 4) : null,
+    avgLabel: longRun ? (p.key === 'year' ? `A typical year (since ${first.slice(0, 4)})` : `Average since ${first.slice(0, 4)}`) : '',
+  };
+}
+
+/** A bar's total for its label on top: "9,141", or "6.2" under 100 kWh. */
+function hvSolarBarValue(kwh) {
+  return kwh == null ? '' : hvSolarEnergy(kwh).replace(/ kWh$/, '');
 }
 
 /** A bar's, last year's bar's and the average's heights, 0 to 1 of the tallest, or null for none (a sliver for a tiny bar). */
@@ -787,13 +862,17 @@ function hvSolarChartHtml(trend) {
     const { v, p, a } = hvSolarHeights(trend, b);
     return `<div class="ha-solar-col" title="${hvEsc(hvSolarTip(b))}"><div class="ha-solar-bars">${
       a != null ? `<span class="ha-solar-avg" style="--a: ${a.toFixed(3)}"></span>` : ''}${
-      trend.yoy ? `<span class="${hvSolarBarClass('ha-solar-prev', b.prev, b.prevShort)}"${p != null ? ` style="--v: ${p.toFixed(3)}"` : ''}></span>` : ''}<span class="${hvSolarBarClass('ha-solar-bar', b.kwh, b.short)}"${v != null ? ` style="--v: ${v.toFixed(3)}"` : ''}></span></div><span class="ha-solar-x">${hvEsc(b.label)}</span></div>`;
+      trend.yoy ? `<span class="${hvSolarBarClass('ha-solar-prev', b.prev, b.prevShort)}"${p != null ? ` style="--v: ${p.toFixed(3)}"` : ''}></span>` : ''}<span class="${hvSolarBarClass('ha-solar-bar', b.kwh, b.short)}"${v != null ? ` style="--v: ${v.toFixed(3)}"` : ''}>${
+      trend.values && b.kwh != null ? `<span class="ha-solar-val">${hvEsc(hvSolarBarValue(b.kwh))}</span>` : ''}</span></div><span class="ha-solar-x">${hvEsc(b.label)}</span>${
+      trend.values ? `<span class="ha-solar-x is-sub">${hvEsc(b.sub || '')}</span>` : ''}</div>`;
   }).join('');
   const said = trend.bars.filter(b => b.kwh != null).map(b => `${b.title} ${hvSolarEnergy(b.kwh)}`).join(', ');
   const legend = trend.yoy || trend.gaps || trend.avg ? `<div class="ha-solar-legend"><span class="ha-solar-key">${trend.yoy ? 'This year' : 'Made'}</span>${
     trend.yoy ? '<span class="ha-solar-key is-prev">A year earlier</span>' : ''}${
-    trend.avg ? `<span class="ha-solar-key is-avg">Average since ${hvEsc(trend.avg)}</span>` : ''}${trend.gaps ? '<span class="ha-solar-key is-partial">Missing days</span>' : ''}</div>` : '';
-  return `<p class="ha-solar-note">${hvEsc(trend.note)}</p>${trend.empty ? '' : `<div class="ha-solar-chart${trend.dense ? ' is-dense' : ''}" role="img" aria-label="${hvEsc(said)}"><span class="ha-solar-max">${hvEsc(hvSolarEnergy(trend.max))}</span>${cols}</div>${legend}`}`;
+    trend.avg ? `<span class="ha-solar-key is-avg">${hvEsc(trend.avgLabel || `Average since ${trend.avg}`)}</span>` : ''}${trend.gaps ? '<span class="ha-solar-key is-partial">Missing days</span>' : ''}</div>` : '';
+  // The headline numbers say what the note says; the note stays for a screen reader.
+  const lead = trend.stats && trend.stats.length ? hvSolarStatsHtml(trend.stats, trend.note) : `<p class="ha-solar-note">${hvEsc(trend.note)}</p>`;
+  return `${lead}${trend.empty ? '' : `<div class="ha-solar-chart${trend.dense ? ' is-dense' : ''}${trend.values ? ' has-values' : ''}" role="img" aria-label="${hvEsc(said)}"><span class="ha-solar-max">${hvEsc(hvSolarEnergy(trend.max))}</span>${cols}</div>${legend}`}`;
 }
 
 /**
@@ -881,6 +960,7 @@ if (typeof module !== 'undefined' && module.exports) {
     HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
     HV_SOLAR_PERIODS, HV_SOLAR_VIEWS, hvSolarWindow, hvSolarTrend, hvSolarHeights, hvSolarChartHtml, hvSolarTip, hvSolarBarClass, hvSolarVs,
     HV_SKY_WORDS, HV_SKY_PARTS, hvSolarSky, hvSkySvg, hvSolarNowText, hvSolarNowHtml,
+    hvSolarShortName, hvSolarSplit, hvSolarStatView, hvSolarChip, hvSolarStatsHtml, hvSolarBarValue,
     HV_ROOF_CHANNEL, hvSolarRoofParse, hvSolarRoofModel, hvSolarRoofPlace, hvSolarRoofFill, hvSolarRoofHtml,
   };
 }
