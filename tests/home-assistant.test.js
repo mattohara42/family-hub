@@ -842,3 +842,17 @@ test("hvSolarTrend: days, weeks, months with a year earlier, and years summed fr
   a.ok(hvSolarChartHtml(month).includes('class="ha-solar-prev" style="--v:'));
   a.ok(!hvSolarChartHtml(hvSolarTrend('day', [], now)).includes('ha-solar-chart'));
 });
+
+test("solar sheet tabs: Now first, then each trend", () => {
+  const { HV_SOLAR_VIEWS } = require('../home-view.js');
+  a.deepEqual(HV_SOLAR_VIEWS.map(v => v.label), ['Now', 'Days', 'Weeks', 'Months', 'Years']);
+});
+
+test("solar sheet: Now holds the totals and inverters, a trend tab only its chart", () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'family-hub.js'), 'utf8');
+  const body = src.slice(src.indexOf('function haSolarSheet('), src.indexOf('function haHeroHtml('));
+  const trend = body.slice(body.indexOf("_haSolarPeriod === 'now'"));
+  const after = trend.slice(trend.indexOf('return { now: d.now, html };') + 1);
+  a.ok(!after.includes('Each inverter') && !after.includes('Totals'));
+  a.ok(src.includes("if (act === 'solar') { _haSolarPeriod = 'now';"));
+});

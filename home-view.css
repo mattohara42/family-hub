@@ -433,7 +433,7 @@ button.ha-scene-more {
    (hvSolarChartHtml()), with last year's months beside this year's. */
 .ha-solar-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .ha-solar-note { margin: 0 0 10px; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
-.ha-solar-chart { position: relative; display: flex; align-items: stretch; gap: 4px; height: 170px; padding-top: 20px; }
+.ha-solar-chart { position: relative; display: flex; align-items: stretch; gap: 4px; height: 170px; flex-shrink: 0; padding-top: 20px; }   /* flex-shrink: in a scrolling flex sheet (Home Remote) it would squeeze to its labels */
 .ha-solar-max { position: absolute; top: 0; left: 0; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ha-solar-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .ha-solar-bars { flex: 1 1 auto; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line); }

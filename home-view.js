@@ -390,6 +390,8 @@ const HV_SOLAR_PERIODS = [
   { key: 'month', label: 'Months', ha: 'month', bars: 12 },
   { key: 'year', label: 'Years', ha: 'month', bars: 0 },   // every year with data
 ];
+// The solar sheet's tabs: what's happening now, then each trend.
+const HV_SOLAR_VIEWS = [{ key: 'now', label: 'Now' }, ...HV_SOLAR_PERIODS];
 const HV_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function hvSolarKey(d, period) {
@@ -582,6 +584,6 @@ if (typeof module !== 'undefined' && module.exports) {
     HA_ROOM_ICONS, HA_ROOM_HUES, HV_ICONS, haRoomIcon, haRoomColors, hvInkOn, haIsColored, haLightColor, haRoomGlow,
     hvEsc, hvIcon, hvInstallIcons, hvRoomTileHtml, hvChipHtml, hvHeroLightsHtml, hvHeroClimateHtml, hvFitLightPills, hvFitScenes, hvFitRow,
     HV_SOLAR_PLATFORMS, HV_SOLAR_SENSORS, HV_SOLAR_CHANNEL, hvSolarIds, hvSolarPower, hvSolarEnergy, hvSolarText, hvHeroSolarHtml, hvSolarDetail,
-    HV_SOLAR_PERIODS, hvSolarWindow, hvSolarTrend, hvSolarHeights, hvSolarChartHtml,
+    HV_SOLAR_PERIODS, HV_SOLAR_VIEWS, hvSolarWindow, hvSolarTrend, hvSolarHeights, hvSolarChartHtml,
   };
 }
