@@ -435,64 +435,151 @@ button.ha-scene-more {
   color: var(--bg);
 }
 
-/* The solar sheet's trend charts: bars by day, week, month or year
-   (hvSolarChartHtml()), with last year's months beside this year's. */
-.ha-solar-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+/* ── Solar sheet ──
+   A tab row, then either Now (the sky and the power now, headline numbers,
+   the roof drawing, each inverter behind a tap) or a trend: headline numbers
+   with a chip for last year and the average, then bars by day, week, month or
+   year (hvSolarChartHtml()). The sheet is a size container, so a wide sheet
+   (the wall panel) sets the roof beside the numbers and draws taller bars. */
+.ha-solar-sheet { container-type: inline-size; flex-shrink: 0; }   /* flex-shrink: Home Remote's sheet is a scrolling flex column */
+.ha-solar-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .ha-solar-note { margin: 0 0 10px; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
-.ha-solar-chart { position: relative; display: flex; align-items: stretch; gap: 4px; height: 170px; flex-shrink: 0; padding-top: 20px; }   /* flex-shrink: in a scrolling flex sheet (Home Remote) it would squeeze to its labels */
+
+/* Headline numbers: a label, a big number with a small unit, a line under it, chips. */
+.ha-solar-stats { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+.ha-solar-stat { flex: 1 1 150px; max-width: 380px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; background: var(--card-bg); border: var(--card-border-width, 1px) solid var(--card-border); border-radius: var(--radius); }
+.ha-solar-stat-label { font-size: var(--text-sm); color: var(--muted); }
+.ha-solar-stat-big { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-xl); line-height: 1.15; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ha-solar-stat-unit, .ha-solar-now-unit { margin-left: .2em; font-family: var(--font-body); font-weight: var(--weight-semi); font-size: .55em; color: var(--muted); }
+.ha-solar-stat-sub { font-size: var(--text-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ha-solar-stat-fine { margin-top: 4px; font-size: var(--text-xs); color: var(--muted); }
+.ha-solar-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.ha-solar-chip { padding: 3px 9px; border-radius: 999px; font-size: var(--text-sm); font-weight: var(--weight-semi); font-variant-numeric: tabular-nums; white-space: nowrap; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.ha-solar-chip.is-up { color: var(--status-ok); background: color-mix(in srgb, var(--status-ok) 14%, transparent); }
+.ha-solar-chip.is-down { color: var(--status-watch); background: color-mix(in srgb, var(--status-watch) 14%, transparent); }
+@container (min-width: 720px) {
+  .ha-solar-stats { gap: 16px; }
+  .ha-solar-stat { flex-basis: 220px; padding: 14px 20px; }
+  .ha-solar-stat-big { font-size: calc(var(--text-xl) * 1.35); }
+}
+/* On Now the numbers share one row under the sky, three across. */
+.ha-solar-nowgrid .ha-solar-stats { flex-wrap: nowrap; gap: 10px; }
+.ha-solar-nowgrid .ha-solar-stat { flex: 1 1 0; padding: 10px 12px; }
+.ha-solar-nowgrid .ha-solar-stat-big { font-size: var(--text-xl); }
+@container (max-width: 480px) {
+  .ha-solar-nowgrid .ha-solar-stats { gap: 8px; }
+  .ha-solar-nowgrid .ha-solar-stat { padding: 8px 10px; }
+  .ha-solar-nowgrid .ha-solar-stat-big { font-size: var(--text-lg); }
+}
+/* A small phone: a long number keeps its line and the unit drops under it. */
+@container (max-width: 400px) {
+  .ha-solar-nowgrid .ha-solar-stat-big { white-space: normal; }
+  .ha-solar-nowgrid .ha-solar-stat-unit { display: block; margin-left: 0; }
+}
+
+/* Bars. This year in the accent, a year earlier in gray beside it (behind it
+   as a short mark where 30 bars stand close), the average as a dashed step. */
+.ha-solar-chart { position: relative; display: flex; align-items: stretch; gap: 4px; height: 180px; flex-shrink: 0; padding-top: 20px; }   /* flex-shrink: in a scrolling flex sheet (Home Remote) it would squeeze to its labels */
+@container (min-width: 720px) { .ha-solar-chart { height: 260px; gap: 8px; } }
 .ha-solar-max { position: absolute; top: 0; left: 0; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ha-solar-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.ha-solar-bars { position: relative; flex: 1 1 auto; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line); }
-.ha-solar-bar, .ha-solar-prev { flex: 1 1 0; max-width: 26px; height: calc(var(--v, 0) * 100%); border-radius: calc(var(--radius) / 3) calc(var(--radius) / 3) 0 0; background: var(--accent2); }
-.ha-solar-prev { background: color-mix(in srgb, var(--muted) 75%, transparent); }
+.ha-solar-bars { position: relative; flex: 1 1 auto; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 3px; border-bottom: 1px solid var(--line); }
+.ha-solar-bar, .ha-solar-prev { position: relative; flex: 1 1 0; max-width: 34px; height: calc(var(--v, 0) * 100%); border-radius: 6px 6px 1px 1px; }
+.ha-solar-bar { background: linear-gradient(to top, color-mix(in srgb, var(--accent2) 78%, var(--modal-bg)), var(--accent2)); }
+.ha-solar-prev { background: color-mix(in srgb, var(--muted) 55%, transparent); }
 .ha-solar-x { height: 1.4em; line-height: 1.4; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }   /* a fixed height, so a column with no label (most days) keeps its bars level with one that has a label */
-.ha-solar-legend { display: flex; gap: 14px; margin-top: 8px; font-size: var(--text-sm); color: var(--muted); }
+.ha-solar-x.is-sub { margin-top: -4px; opacity: .85; }
+.ha-solar-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: var(--text-sm); color: var(--muted); }
 .ha-solar-key { display: inline-flex; align-items: center; gap: 6px; }
-.ha-solar-key::before { content: ''; width: 10px; height: 10px; border-radius: calc(var(--radius) / 4); background: var(--accent2); }
-.ha-solar-key.is-prev::before { background: color-mix(in srgb, var(--muted) 75%, transparent); }
-/* A bar missing days (the reader was offline, or the history has a gap): striped, so it doesn't read as a poor day. */
+.ha-solar-key::before { content: ''; width: 10px; height: 10px; border-radius: 3px; background: var(--accent2); }
+.ha-solar-key.is-prev::before { background: color-mix(in srgb, var(--muted) 55%, transparent); }
+/* Days missing: stripes, explained in the legend and in each bar's tooltip. */
 .ha-solar-bar.is-partial { background: repeating-linear-gradient(135deg, var(--accent2) 0 3px, color-mix(in srgb, var(--accent2) 35%, transparent) 3px 6px); }
-.ha-solar-prev.is-partial { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 75%, transparent) 0 3px, color-mix(in srgb, var(--muted) 25%, transparent) 3px 6px); }
+.ha-solar-prev.is-partial { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--muted) 60%, transparent) 0 3px, color-mix(in srgb, var(--muted) 20%, transparent) 3px 6px); }
 .ha-solar-key.is-partial::before { background: repeating-linear-gradient(135deg, var(--muted) 0 2px, transparent 2px 4px); }
-/* 30 days: last year's bar stands behind this year's, which is narrower, instead of beside it. */
-.ha-solar-chart.is-dense { gap: 2px; }
-.ha-solar-chart.is-dense .ha-solar-prev { position: absolute; left: 0; right: 0; bottom: 0; max-width: none; }
-.ha-solar-chart.is-dense .ha-solar-bar { position: relative; flex: 0 0 55%; }
-/* The average for each stretch: a short line across its column. */
-.ha-solar-avg { position: absolute; left: 0; right: 0; bottom: calc(var(--a, 0) * 100%); z-index: 1; border-top: 2px dashed var(--text); opacity: .7; pointer-events: none; }
-.ha-solar-key.is-avg::before { height: 0; border-top: 2px dashed var(--text); border-radius: 0; background: none; opacity: .7; }
-/* The Now tab's lead: the sky, the power now, the weather and today. */
-.ha-solar-now { display: flex; align-items: center; gap: 16px; margin-bottom: 14px; }
-.ha-solar-sky { flex: 0 0 auto; width: 120px; height: 80px; }
+/* 30 days: this year's bar alone, last year's a short dark mark at its height, so neither hides the other. */
+.ha-solar-chart.is-dense { gap: 3px; }
+.ha-solar-chart.is-dense .ha-solar-bar { flex: 0 0 70%; max-width: none; border-radius: 4px 4px 1px 1px; }
+.ha-solar-chart.is-dense .ha-solar-prev { position: absolute; left: 4%; right: 4%; bottom: calc(var(--v, 0) * 100%); z-index: 2; height: 3px; max-width: none; border-radius: 2px; background: var(--text); opacity: .7; }
+.ha-solar-chart.is-dense .ha-solar-prev:not([style]) { display: none; }
+.ha-solar-chart.is-dense .ha-solar-prev.is-partial { opacity: .35; }
+.ha-solar-chart.is-dense + .ha-solar-legend .ha-solar-key.is-prev::before { height: 3px; border-radius: 2px; background: var(--text); opacity: .7; }
+/* The average: one dashed step across every column (it reaches into the gaps between them). */
+.ha-solar-avg { position: absolute; left: -2px; right: -2px; bottom: calc(var(--a, 0) * 100%); z-index: 1; border-top: 2px dashed var(--text); opacity: .4; pointer-events: none; }
+@container (min-width: 720px) { .ha-solar-avg { left: -4px; right: -4px; } }
+.ha-solar-chart.is-dense .ha-solar-avg { left: -2px; right: -2px; }
+.ha-solar-key.is-avg::before { height: 0; border-top: 2px dashed var(--text); border-radius: 0; background: none; opacity: .5; }
+/* Years: few bars, so each carries its total on top. */
+.ha-solar-chart.has-values { padding-top: 34px; }
+.ha-solar-chart.has-values .ha-solar-max { display: none; }   /* each bar says its own total */
+.ha-solar-chart.has-values .ha-solar-bar { max-width: 72px; }
+.ha-solar-val { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: 4px; font-size: var(--text-sm); font-weight: var(--weight-semi); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text); }
+
+/* Now: the sky on its own backdrop beside the power now. */
+.ha-solar-nowgrid { display: grid; gap: 4px 32px; }
+.ha-solar-nowgrid > * { min-width: 0; }
+@container (min-width: 760px) { .ha-solar-nowgrid.has-roof { grid-template-columns: minmax(300px, 1fr) minmax(0, 1.2fr); align-items: start; } }
+.ha-solar-now { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+.ha-solar-skybox { flex: 0 0 auto; display: grid; place-items: center; width: 132px; height: 96px; border-radius: var(--radius); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.ha-solar-skybox.is-day { background: radial-gradient(circle at 36% 36%, color-mix(in srgb, var(--accent2) 30%, transparent), transparent 70%), color-mix(in srgb, var(--link) 12%, transparent); }
+.ha-solar-skybox.is-night { background: radial-gradient(circle at 40% 36%, color-mix(in srgb, var(--text) 10%, transparent), transparent 60%), color-mix(in srgb, var(--link) 22%, transparent); }
+.ha-solar-sky { width: 116px; height: 78px; overflow: visible; }
 .ha-solar-now-text { min-width: 0; }
-.ha-solar-now-big { font-family: var(--font-display); font-weight: var(--display-weight); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
-.ha-solar-now-big.is-word { font-family: var(--font-body); font-weight: var(--weight-semi); }
-.ha-solar-now-sub { color: var(--muted); font-size: var(--text-md); }
-/* The roof: each panel where it sits, filled from the bottom by what it makes now.
-   --c is a panel's width, --rh its height. */
-.ha-roof { --c: 38px; --rh: calc(var(--c) * 1.32); --hh: 34px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 22px; margin-bottom: 14px; }
-.ha-roof-group { flex: 0 1 auto; max-width: 100%; overflow-x: auto; }
-.ha-roof-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; font-size: var(--text-sm); }
-.ha-roof-name { color: var(--muted); }
-.ha-roof-w { font-weight: var(--weight-semi); font-variant-numeric: tabular-nums; }
-.ha-roof-panels { position: relative; width: calc(var(--cols) * var(--c)); height: calc(var(--rows) * var(--rh)); }
-.ha-roof-panel { position: absolute; left: calc(var(--x) * var(--c)); top: calc(var(--y) * var(--rh)); width: calc(var(--c) - 4px); height: calc(var(--rh) - 4px); display: flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid var(--line); border-radius: calc(var(--radius) / 4); background: var(--well-bg, var(--surface-lo)); }
-.ha-roof-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--f, 0) * 100%); min-height: 2px; background: color-mix(in srgb, var(--accent2) 75%, transparent); }
-.ha-roof-pw { position: relative; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-.ha-roof-panel.is-off { border-style: dashed; color: var(--muted); }
-.ha-roof-panel.is-off .ha-roof-fill { display: none; }
-/* Placed sections share one drawing, scaled down to fit a narrow sheet. */
-.ha-roof.is-placed { display: block; container-type: inline-size; }
-.ha-roof-canvas { --c: min(38px, calc(100cqw / var(--w))); --rh: calc(var(--c) * 1.32); position: relative; width: calc(var(--w) * var(--c)); height: calc(var(--h) * var(--rh) + var(--hh)); }
-.ha-roof.is-placed .ha-roof-group { position: absolute; left: calc(var(--gx) * var(--c)); top: calc(var(--gy) * var(--rh)); max-width: none; overflow: visible; }
-.ha-roof.is-placed .ha-roof-head { display: block; height: var(--hh); margin: 0; max-width: calc(var(--lw) * var(--c)); line-height: 1.25; }
-.ha-roof.is-placed .ha-roof-name, .ha-roof.is-placed .ha-roof-w { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ha-solar-now-big { font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(var(--text-xl) * 1.6); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.ha-solar-now-big.is-word { font-family: var(--font-body); font-weight: var(--weight-semi); font-size: var(--text-xl); }
+.ha-solar-now-sub { margin-top: 4px; color: var(--muted); font-size: var(--text-md); }
+@container (min-width: 720px) {
+  .ha-solar-skybox { width: 168px; height: 120px; }
+  .ha-solar-sky { width: 150px; height: 100px; }
+  .ha-solar-now-big { font-size: calc(var(--text-xl) * 2.1); }
+}
+.sky-glow { fill: color-mix(in srgb, var(--accent2) 22%, transparent); }
 .sky-sun { fill: var(--accent2); }
 .sky-ray { stroke: var(--accent2); stroke-width: 3; stroke-linecap: round; }
 .sky-moon { fill: color-mix(in srgb, var(--text) 80%, transparent); }
-.sky-cloud { fill: color-mix(in srgb, var(--text) 24%, var(--modal-bg)); stroke: var(--line); stroke-width: 1; }
-.sky-cloud.is-back { fill: color-mix(in srgb, var(--text) 12%, var(--modal-bg)); }
+.sky-cloud { fill: color-mix(in srgb, var(--text) 10%, var(--modal-bg)); stroke: color-mix(in srgb, var(--text) 22%, transparent); stroke-width: 1.2; }
+.sky-cloud.is-back { fill: color-mix(in srgb, var(--text) 24%, var(--modal-bg)); }
 .sky-rain { stroke: var(--link); stroke-width: 2.5; stroke-linecap: round; }
 .sky-snow { fill: var(--text); }
 .sky-bolt { fill: var(--status-watch); }
 .sky-fog, .sky-wind { stroke: var(--muted); stroke-width: 3; stroke-linecap: round; }
+
+/* Each inverter, behind a tap: the Now tab leads with the picture and the numbers. */
+.ha-solar-more { margin-top: 4px; }
+.ha-solar-more-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 2px; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--text-sm); font-weight: var(--weight-semi); text-align: left; cursor: pointer; }
+.ha-solar-more-btn::after { content: '›'; margin-left: auto; font-size: 1.4em; line-height: 1; transition: transform .15s; }
+.ha-solar-more-btn[aria-expanded="true"]::after { transform: rotate(90deg); }
+.ha-solar-more-n { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--text) 8%, transparent); font-variant-numeric: tabular-nums; }
+
+/* The roof: each section on a plate, each panel a dark glass face with its
+   cells, lit from the bottom by what it makes now (hvSolarRoofHtml()). */
+.ha-roof { --c: 40px; --rh: calc(var(--c) * 1.32); --hh: 40px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 18px 26px; margin-bottom: 18px; }
+.ha-roof-group { flex: 0 1 auto; max-width: 100%; overflow-x: auto; padding: 8px; }
+.ha-roof-head { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-end; gap: 3px 6px; margin-bottom: 12px; font-size: var(--text-sm); line-height: 1.25; }
+.ha-roof-name { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+.ha-roof-w { flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; font-weight: var(--weight-semi); font-variant-numeric: tabular-nums; white-space: nowrap; background: color-mix(in srgb, var(--accent2) 18%, transparent); }
+.ha-roof-panels { position: relative; width: calc(var(--cols) * var(--c)); height: calc(var(--rows) * var(--rh)); }
+.ha-roof-panels::before { content: ''; position: absolute; inset: -8px; border-radius: calc(var(--radius) / 2); background: color-mix(in srgb, var(--text) 6%, transparent); border: 1px solid var(--line); }
+.ha-roof-panel {
+  position: absolute; left: calc(var(--x) * var(--c)); top: calc(var(--y) * var(--rh)); width: calc(var(--c) - 4px); height: calc(var(--rh) - 4px);
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 4px; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--text) 30%, transparent); border-radius: 3px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--link) 62%, var(--surface-lo)), color-mix(in srgb, var(--link) 40%, var(--surface-lo)));
+}
+/* The cells: a fine grid over the glass. */
+.ha-roof-panel::before { content: ''; position: absolute; inset: 0; z-index: 1; opacity: .5; pointer-events: none;
+  background-image: linear-gradient(to right, color-mix(in srgb, var(--surface-lo) 60%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--surface-lo) 60%, transparent) 1px, transparent 1px);
+  background-size: 33.34% 16.67%; }
+.ha-roof-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--f, 0) * 100%);
+  background: linear-gradient(to top, var(--accent2), color-mix(in srgb, var(--accent2) 55%, transparent));
+  box-shadow: 0 0 calc(var(--f, 0) * 18px) color-mix(in srgb, var(--accent2) 70%, transparent); }
+.ha-roof-pw { position: relative; z-index: 2; padding: 0 5px; border-radius: 999px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--modal-bg) 82%, transparent); }
+.ha-roof-panel.is-off { border-style: dashed; color: var(--muted); background: color-mix(in srgb, var(--muted) 10%, transparent); }
+.ha-roof-panel.is-off .ha-roof-fill { display: none; }
+/* Placed sections share one drawing, scaled to the sheet's width; a section's
+   name and watts may run to the next section on its right, the watts on a
+   second line when both don't fit. */
+.ha-roof.is-placed { display: block; container-type: inline-size; padding: 8px; }
+.ha-roof-canvas { --c: min(64px, calc((100cqw - 16px) / var(--w))); --rh: calc(var(--c) * 1.32); --hh: min(calc(var(--rh) - 4px), 3.6em); position: relative; margin: 0 auto; width: calc(var(--w) * var(--c)); height: calc(var(--h) * var(--rh) + var(--hh)); }
+.ha-roof.is-placed .ha-roof-group { position: absolute; left: calc(var(--gx) * var(--c)); top: calc(var(--gy) * var(--rh)); max-width: none; overflow: visible; padding: 0; }
+.ha-roof.is-placed .ha-roof-head { height: var(--hh); margin: 0; padding-bottom: 10px; box-sizing: border-box; width: calc(var(--lw) * var(--c)); }
