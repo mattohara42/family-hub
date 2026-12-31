@@ -192,6 +192,12 @@ html:not(.touch-input) button.ha-schip:hover { border-color: var(--accent); }
 .ha-rtile.is-offline .ha-rtile-sum { color: var(--status-watch); font-weight: var(--weight-semi); }
 /* A compact tile: one line, centered in its half-height cell. */
 .ha-rtile.is-compact { justify-content: center; padding-block: 10px; }
+/* Its name shares the row with the power button, so a long one ("Master
+   Bedroom") wraps onto a second line, a little smaller, rather than ending in "…". */
+.ha-rtile.is-compact .ha-rtile-name {
+  font-size: var(--text-lg); line-height: 1.1; white-space: normal;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 /* A compact tile given a full-height cell (a page may do that when one is
    left without a partner) reads like a full tile: name at the top, power
    button at the bottom right. */

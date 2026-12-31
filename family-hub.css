@@ -4886,6 +4886,10 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
   font-size: var(--text-md); white-space: normal;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
 }
+.ha-view-body.is-compact .ha-schip-value {   /* a long value wraps once rather than ending in "…" */
+  white-space: normal;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
 .ha-view-body.is-compact .ha-schip::after { top: 10px; right: 10px; width: 9px; height: 9px; }
 
 /* The hero band, status chips, room tiles, light buttons and scene buttons
@@ -4979,6 +4983,42 @@ html:not(.touch-input) .ha-room-all:hover { border-color: var(--accent); }
 }
 .ha-camtile-play .ic { width: 18px; height: 18px; }
 html:not(.touch-input) .ha-camtile:hover { border-color: var(--accent); }
+/* A camera with no picture yet still reads as a tile, not a gap in the
+   column: a card's fill and edge, with a camera in the middle. */
+.ha-camtile-ph { display: none; }
+.ha-camtile.no-pic {
+  background: var(--card-bg);
+  border-color: color-mix(in srgb, var(--text) 18%, transparent);
+  box-shadow: var(--card-shadow);
+}
+.ha-camtile.no-pic .ha-camtile-ph {
+  position: absolute; inset: 0 0 44px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 2.4rem; opacity: .5;
+}
+.ha-camtile.no-pic .ha-camtile-play { background: color-mix(in srgb, var(--text) 14%, transparent); color: var(--text); }
+
+/* Find…: one big button per person in the sheet. A tap rings their phone. */
+.ha-find-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.ha-find-person {
+  display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 14px; align-items: center;
+  min-height: 96px; padding: 16px 20px;
+  background: var(--card-bg);
+  border: var(--card-border-width, 1px) solid color-mix(in srgb, var(--text) 24%, transparent);
+  border-radius: calc(var(--radius) + 8px);
+  box-shadow: var(--card-shadow);
+  color: var(--text); font: inherit; text-align: left;
+  cursor: pointer; touch-action: manipulation;
+}
+.ha-find-icon { grid-row: 1 / 3; font-size: 2.2rem; line-height: 1; }
+.ha-find-name { font-size: var(--text-xl); font-weight: var(--weight-semi); }
+.ha-find-word { font-size: var(--text-sm); color: var(--muted); }
+.ha-find-person.is-ringing { border-color: var(--accent); }
+.ha-find-person.is-ringing .ha-find-word { color: var(--accent); font-weight: var(--weight-semi); }
+.ha-find-person.is-offline { opacity: .6; cursor: default; }
+.ha-find-person.is-offline .ha-find-word { color: var(--status-watch); }
+html:not(.touch-input) .ha-find-person:not(:disabled):hover { border-color: var(--accent); }
+.ha-find-person:not(:disabled):active { transform: scale(.985); }
 
 /* The sheet: one room, a strip group or one device, over the room grid */
 .ha-sheet {
